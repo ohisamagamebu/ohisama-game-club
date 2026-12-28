@@ -34,6 +34,9 @@ export const commands = [
     .addUserOption(o=>o.setName('assignee').setDescription('担当者').setRequired(true)),
   new SlashCommandBuilder().setName('recovery-task-list').setDescription('復旧タスク一覧を表示します')
     .addIntegerOption(o=>o.setName('limit').setDescription('表示件数（1〜15）').setMinValue(1).setMaxValue(15)),
+  new SlashCommandBuilder().setName('recovery-task-history').setDescription('復旧タスクの担当変更履歴を確認します')
+    .addStringOption(o=>o.setName('task-id').setDescription('復旧タスクID').setRequired(true))
+    .addIntegerOption(o=>o.setName('limit').setDescription('表示件数（1〜20）').setMinValue(1).setMaxValue(20)),
   new SlashCommandBuilder().setName('recovery-task-update').setDescription('担当タスクの進捗・状態を更新します')
     .addStringOption(o=>o.setName('task-id').setDescription('タスクID').setRequired(true))
     .addStringOption(o=>o.setName('status').setDescription('状態').setRequired(true).addChoices({name:'未着手',value:'not_started'},{name:'作業中',value:'in_progress'},{name:'保留',value:'blocked'}))
