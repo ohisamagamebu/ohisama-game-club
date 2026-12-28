@@ -202,6 +202,42 @@ async function sendEmergencyReleaseCard(request){
   return channel.send({embeds:[embed],components:[row]});
 }
 
+async function processApprovalDeadlines(){
+  const db=await pool.connect();
+  let expired=[],reminders=[];
+  try{
+    await db.query('BEGIN');
+    expired=(await db.query(
+      "WITH due AS (SELECT id FROM approval_requests WHERE status='pending' AND expires_at<=NOW() FOR UPDATE SKIP LOCKED) UPDATE approval_requests a SET status='expired',completed_at=NOW() FROM due WHERE a.id=due.id RETURNING a.id,a.target_type,a.target_id,a.requested_by_discord_id"
+    )).rows;
+    reminders=(await db.query(
+      "UPDATE approval_requests SET reminded_at=NOW() WHERE status='pending' AND reminded_at IS NULL AND expires_at>NOW() AND expires_at<=NOW()+interval '1 hour' RETURNING id,target_type,target_id,requested_by_discord_id,expires_at"
+    )).rows;
+    for(const request of expired){
+      await db.query(
+        "INSERT INTO audit_logs (action,target_type,target_id,after_state,success,detail) VALUES ('approval.expired',$1,$2,'{\"status\":\"expired\"}'::jsonb,true,'期限切れにより自動失効')",
+        [request.target_type,request.id]
+      );
+    }
+    for(const request of reminders){
+      await db.query(
+        "INSERT INTO audit_logs (action,target_type,target_id,after_state,success,detail) VALUES ('approval.reminder',$1,$2,'{\"reminded\":true}'::jsonb,true,'期限1時間前のリマインド')",
+        [request.target_type,request.id]
+      );
+    }
+    await db.query('COMMIT');
+  }catch(error){
+    await db.query('ROLLBACK').catch(()=>{});
+    throw error;
+  }finally{db.release();}
+  for(const request of reminders){
+    await adminLog('⏰ 承認申請の期限が1時間以内です: '+request.id+' ('+request.target_type+')');
+  }
+  for(const request of expired){
+    await adminLog('⌛ 承認申請が期限切れで自動失効しました: '+request.id+' ('+request.target_type+')');
+  }
+}
+
 async function panelReply(interaction){
   const r=await query("SELECT COUNT(*) FILTER(WHERE status='pending')::int AS pending,COUNT(*) FILTER(WHERE status='published')::int AS published FROM blog_posts");
   const embed=new EmbedBuilder().setColor(0xffc247).setTitle('☀️ おひさまゲーム部 管理パネル').setDescription('Discord内の管理メニュー')
@@ -320,7 +356,12 @@ client.on(Events.InteractionCreate,async i=>{
     await adminLog('BOT ERROR: '+String(e.message||e).slice(0,1200));
   }
 });
-client.once(Events.ClientReady,c=>console.log('Discord bot ready: '+c.user.tag));
+client.once(Events.ClientReady,c=>{
+  console.log('Discord bot ready: '+c.user.tag);
+  processApprovalDeadlines().catch(error=>console.error('[approval deadlines]',error));
+  const approvalTimer=setInterval(()=>processApprovalDeadlines().catch(error=>console.error('[approval deadlines]',error)),5*60*1000);
+  approvalTimer.unref();
+});
 client.on(Events.Error,e=>console.error('[discord]',e));
 const server=app.listen(config.port,()=>console.log('Public API listening on port '+config.port));
 let shuttingDown=false;
