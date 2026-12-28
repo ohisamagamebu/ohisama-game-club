@@ -1,3 +1,4 @@
+import { uploadDiscordImage, deleteCloudinaryImage } from "./storage.js";
 import { defaultClientConfig, prismaPostgres } from "@prisma/ppg";
 
 function database(env) {
@@ -148,4 +149,65 @@ export async function listPublicBlogStats(env, limit = 10) {
     ORDER BY view_count DESC, published_at DESC
     LIMIT ${safeLimit}
   `.collect();
+}
+
+
+export async function saveBlogDraft(env, input) {
+  const actorId = String(input?.actorId || "");
+  const authorName = String(input?.authorName || "").trim().slice(0, 80);
+  const title = String(input?.title || "").trim();
+  const body = String(input?.body || "").trim();
+  const attachments = input?.attachments ?? [];
+  if (!/^\\d{5,25}$/.test(actorId)) throw new Error("INVALID_DISCORD_USER_ID");
+  if (!authorName) throw new Error("投稿者名を確認できませんでした。");
+  if (!title || title.length > 100) throw new Error("タイトルは1〜100文字で入力してください。");
+  if (!body || body.length > 10000) throw new Error("本文は1〜10,000文字で入力してください。");
+  if (!Array.isArray(attachments) || attachments.length > 10) throw new Error("写真は10枚までです。");
+
+  const id = crypto.randomUUID();
+  const images = [];
+  try {
+    for (let index = 0; index < attachments.length; index++) {
+      images.push(await uploadDiscordImage(env, attachments[index], id, index));
+    }
+    const db = database(env);
+    await db.transaction(async tx => {
+      const settings = await tx.sql`
+        SELECT value FROM system_settings WHERE key = 'emergency_stop' FOR SHARE
+      `.collect();
+      const stop = settings[0]?.value;
+      if (!stop || typeof stop !== "object" || typeof stop.enabled !== "boolean") {
+        throw new Error("緊急停止設定を確認できないため、安全のため下書き保存を停止しました。");
+      }
+      if (stop.enabled) throw new Error("現在システムは緊急停止中です。下書き保存は停止されています。");
+
+      await tx.sql.exec`
+        INSERT INTO blog_posts
+          (id, slug, author_discord_id, author_name, title, body_markdown, status, is_official)
+        VALUES
+          (${id}::uuid, ${id}, ${actorId}, ${authorName}, ${title}, ${body}, 'draft', false)
+      `;
+      for (const image of images) {
+        await tx.sql.exec`
+          INSERT INTO blog_images
+            (post_id, object_key, public_url, content_type, byte_size, position)
+          VALUES
+            (${id}::uuid, ${image.key}, ${image.url}, ${image.contentType}, ${image.size}, ${image.position})
+        `;
+      }
+      await tx.sql.exec`
+        INSERT INTO audit_logs
+          (actor_discord_id, action, target_type, target_id, before_state, after_state, success)
+        VALUES
+          (${actorId}, 'blog.draft_save', 'blog_post', ${id},
+           '{"status":"none"}'::jsonb,
+           ${JSON.stringify({ title, status: "draft", imageCount: images.length })}::jsonb,
+           true)
+      `;
+    });
+    return { id, title, imageCount: images.length };
+  } catch (error) {
+    await Promise.allSettled(images.map(image => deleteCloudinaryImage(env, image.key)));
+    throw error;
+  }
 }
