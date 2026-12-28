@@ -23,6 +23,8 @@ export const commands = [
     .addIntegerOption(o=>o.setName('limit').setDescription('表示件数（1〜20）').setMinValue(1).setMaxValue(20)),
   new SlashCommandBuilder().setName('backup-verify').setDescription('バックアップのチェックサム・復号・アーカイブ構造を検証します')
     .addStringOption(o=>o.setName('backup-id').setDescription('バックアップID').setRequired(true)),
+  new SlashCommandBuilder().setName('backup-restore-preview').setDescription('DBを変更せずバックアップの復旧内容を事前確認します')
+    .addStringOption(o=>o.setName('backup-id').setDescription('バックアップID').setRequired(true)),
   new SlashCommandBuilder().setName('panel').setDescription('おひさまゲーム部の管理パネルを開きます'),
   new SlashCommandBuilder().setName('blog-edit').setDescription('既存記事を編集し、再承認を申請します（管理者専用）')
     .addStringOption(o=>o.setName('post-id').setDescription('記事ID（管理パネルの一覧に表示）').setRequired(true))
