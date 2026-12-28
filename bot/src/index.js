@@ -718,38 +718,21 @@ client.on(Events.InteractionCreate,async i=>{
     }
     if(i.isChatInputCommand()&&i.commandName==='blog-unpublish'){
       if(!isAdmin(i))return i.reply({content:'管理者専用機能です。',ephemeral:true});
-      await i.deferReply({ephemeral:true});
-      const postId=i.options.getString('post-id',true).trim();
-      const reason=i.options.getString('reason',true).trim();
-      const post=await unpublishPost({postId,actorId:i.user.id,reason});
-      const author=await client.users.fetch(post.author_discord_id).catch(()=>null);
-      await author?.send('ブログ「'+post.title+'」は管理者により非公開になりました。理由：'+reason).catch(()=>{});
-      await adminLog('BLOG UNPUBLISHED: '+post.id+' by '+i.user.id+' / '+reason);
-      return i.editReply('記事を非公開にしました。再公開する場合は /blog-republish から別管理者の承認を申請できます。');
+      return startAdminActionOtp(i,'blog_unpublish',{
+        postId:i.options.getString('post-id',true).trim(),reason:i.options.getString('reason',true).trim()
+      });
     }
     if(i.isChatInputCommand()&&i.commandName==='blog-republish'){
       if(!isAdmin(i))return i.reply({content:'管理者専用機能です。',ephemeral:true});
-      await i.deferReply({ephemeral:true});
-      const postId=i.options.getString('post-id',true).trim();
-      const post=await requestRepublishPost({postId,actorId:i.user.id});
-      await sendReview(i,post);
-      const author=await client.users.fetch(post.author_discord_id).catch(()=>null);
-      await author?.send('ブログ「'+post.title+'」の再公開申請が行われました。別の管理者による再承認後に公開されます。').catch(()=>{});
-      await adminLog('BLOG REPUBLISH REQUESTED: '+post.id+' by '+i.user.id);
-      return i.editReply('再公開の承認申請を送信しました。申請者本人は承認できず、別の管理者の承認後に公開されます。');
+      return startAdminActionOtp(i,'blog_republish',{postId:i.options.getString('post-id',true).trim()});
     }
     if(i.isChatInputCommand()&&i.commandName==='blog-edit'){
       if(!isAdmin(i))return i.reply({content:'管理者専用機能です。',ephemeral:true});
-      await i.deferReply({ephemeral:true});
-      const postId=i.options.getString('post-id',true).trim();
       const title=i.options.getString('title',true).trim();
       const body=['body1','body2','body3'].map(k=>i.options.getString(k)).filter(Boolean).join('\n\n');
-      const post=await editPostForReapproval({postId,actorId:i.user.id,title,body});
-      await sendReview(i,post);
-      const author=await client.users.fetch(post.author_discord_id).catch(()=>null);
-      await author?.send('ブログ「'+post.title+'」が管理者により編集され、再承認待ちになりました。公開再開には別の管理者の承認が必要です。').catch(()=>{});
-      await adminLog('BLOG EDITED / RESUBMITTED: '+post.id+' by '+i.user.id);
-      return i.editReply('記事を更新し、再承認申請を送信しました。承認されるまで公開されません。');
+      return startAdminActionOtp(i,'blog_edit',{
+        postId:i.options.getString('post-id',true).trim(),title,body
+      });
     }
 
     if(i.isChatInputCommand()&&i.commandName==='blog-draft'){
