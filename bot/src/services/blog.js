@@ -239,7 +239,7 @@ async function transitionPendingPost({ postId, actorId, action, reason }) {
     await assertWritesEnabled(client);
     const isReject = action === 'reject';
     const locked = await client.query(
-      "SELECT author_discord_id FROM blog_posts WHERE id=$1 AND status='pending' FOR UPDATE",
+      "SELECT author_discord_id,scheduled_at FROM blog_posts WHERE id=$1 AND status='pending' FOR UPDATE",
       [postId]
     );
     if (!locked.rows[0]) {
@@ -257,21 +257,35 @@ async function transitionPendingPost({ postId, actorId, action, reason }) {
     if (latestEdit.rows[0]?.editor_discord_id === actorId) {
       throw new Error('記事を編集した管理者は、その編集内容を自分で承認・却下できません。別の管理者に依頼してください。');
     }
+    const scheduleAt = locked.rows[0].scheduled_at ? new Date(locked.rows[0].scheduled_at) : null;
+    const isFutureSchedule = !isReject && scheduleAt && scheduleAt.getTime() > Date.now();
     const sql = isReject
-      ? "UPDATE blog_posts SET status='rejected',rejection_reason=$3,updated_at=NOW() WHERE id=$1 AND status='pending' RETURNING *"
-      : "UPDATE blog_posts SET status='published',published_at=NOW(),updated_at=NOW(),approved_by_discord_id=$2 WHERE id=$1 AND status='pending' RETURNING *";
+      ? "UPDATE blog_posts SET status='rejected',rejection_reason=$3,scheduled_at=NULL,updated_at=NOW() WHERE id=$1 AND status='pending' RETURNING *"
+      : isFutureSchedule
+        ? "UPDATE blog_posts SET status='scheduled',approved_by_discord_id=$2,updated_at=NOW() WHERE id=$1 AND status='pending' RETURNING *"
+        : "UPDATE blog_posts SET status='published',published_at=NOW(),scheduled_at=NULL,updated_at=NOW(),approved_by_discord_id=$2 WHERE id=$1 AND status='pending' RETURNING *";
     const values = isReject ? [postId, actorId, reason] : [postId, actorId];
     const result = await client.query(sql, values);
     const post = result.rows[0];
     if (!post) {
       throw new Error('処理できません。記事が存在しない、既に処理済み、または投稿者本人による操作です。');
     }
+    if (isFutureSchedule) {
+      await client.query(
+        "INSERT INTO scheduled_jobs (job_type,target_id,run_at,status) VALUES ('publish_blog',$1,$2,'pending') ON CONFLICT DO NOTHING",
+        [postId, scheduleAt.toISOString()]
+      );
+    }
     await writeAudit(client, {
       actorId,
       action: isReject ? 'blog.reject' : 'blog.approve',
       targetId: postId,
       beforeState: { status: 'pending' },
-      afterState: isReject ? { status: 'rejected', reason } : { status: 'published' }
+      afterState: isReject
+        ? { status: 'rejected', reason }
+        : isFutureSchedule
+          ? { status: 'scheduled', scheduledAt: scheduleAt.toISOString() }
+          : { status: 'published' }
     });
     await client.query('COMMIT');
     return post;
@@ -285,6 +299,52 @@ async function transitionPendingPost({ postId, actorId, action, reason }) {
 
 export async function approvePost(postId, approverId) {
   return transitionPendingPost({ postId, actorId: approverId, action: 'approve' });
+}
+
+/**
+ * 予約時刻に到達した承認済み記事だけを公開する。
+ * SKIP LOCKEDで複数Botプロセス間の二重処理を防ぎ、緊急停止中は公開しない。
+ */
+export async function publishDueScheduledPosts(batchSize = 10) {
+  const client = await pool.connect();
+  let published = [];
+  try {
+    await client.query('BEGIN');
+    const stop = await client.query(
+      "SELECT value FROM system_settings WHERE key='emergency_stop' FOR SHARE"
+    );
+    if (stop.rows[0]?.value?.enabled === true) {
+      await client.query('COMMIT');
+      return [];
+    }
+    const due = await client.query(
+      "SELECT j.id AS job_id,p.id,p.title,p.author_discord_id FROM scheduled_jobs j JOIN blog_posts p ON p.id::text=j.target_id WHERE j.job_type='publish_blog' AND j.status='pending' AND j.run_at<=NOW() AND p.status='scheduled' AND p.scheduled_at<=NOW() ORDER BY j.run_at FOR UPDATE OF j,p SKIP LOCKED LIMIT $1",
+      [Math.max(1, Math.min(50, Number(batchSize) || 10))]
+    );
+    for (const item of due.rows) {
+      const changed = await client.query(
+        "UPDATE blog_posts SET status='published',published_at=NOW(),scheduled_at=NULL,updated_at=NOW() WHERE id=$1 AND status='scheduled' RETURNING id,title,author_discord_id",
+        [item.id]
+      );
+      if (!changed.rows[0]) continue;
+      await client.query(
+        "UPDATE scheduled_jobs SET status='completed',updated_at=NOW() WHERE id=$1",
+        [item.job_id]
+      );
+      await client.query(
+        "INSERT INTO audit_logs (action,target_type,target_id,before_state,after_state,success) VALUES ('blog.scheduled_publish','blog_post',$1,'{"status":"scheduled"}'::jsonb,'{"status":"published"}'::jsonb,true)",
+        [item.id]
+      );
+      published.push(changed.rows[0]);
+    }
+    await client.query('COMMIT');
+    return published;
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 export async function rejectPost(postId, approverId, reason) {
