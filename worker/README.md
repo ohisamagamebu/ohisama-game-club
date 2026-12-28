@@ -35,6 +35,7 @@ Set these only with Wrangler secrets; never commit them:
 
 - `DISCORD_PUBLIC_KEY`: Discord application's public key.
 - `OTP_PEPPER`: random secret of at least 32 characters, used only to HMAC anonymous visitor session IDs.
+- `BLOG_ADMIN_ROLE_IDS`, `SERVER_ADMIN_ROLE_IDS`: optional comma-separated Discord role IDs allowed to use admin-only Worker commands such as `/blog-stats`.
 - `DATABASE_URL`: Prisma Postgres **direct** connection string
   (`db.prisma.io` host) for the `@prisma/ppg` serverless driver.
 
