@@ -354,3 +354,12 @@ test("OTP verification button opens a six-digit code modal for admins", async ()
   assert.equal(payload.data.title, "本人確認");
   assert.equal(payload.data.components[0].components[0].max_length, 6);
 });
+
+
+test("scheduled handler queues a background publishing pass", async () => {
+  const tasks = [];
+  const ctx = { waitUntil(promise) { tasks.push(promise); } };
+  await worker.scheduled({ cron: "*/5 * * * *" }, {}, ctx);
+  assert.equal(tasks.length, 1);
+  await Promise.all(tasks);
+});
