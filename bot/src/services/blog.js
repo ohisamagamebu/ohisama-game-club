@@ -332,8 +332,8 @@ export async function publishDueScheduledPosts(batchSize = 10) {
         [item.job_id]
       );
       await client.query(
-        "INSERT INTO audit_logs (action,target_type,target_id,before_state,after_state,success) VALUES ('blog.scheduled_publish','blog_post',$1,'{"status":"scheduled"}'::jsonb,'{"status":"published"}'::jsonb,true)",
-        [item.id]
+        "INSERT INTO audit_logs (action,target_type,target_id,before_state,after_state,success) VALUES ('blog.scheduled_publish','blog_post',$1,$2::jsonb,$3::jsonb,true)",
+        [item.id, JSON.stringify({status:'scheduled'}), JSON.stringify({status:'published'})]
       );
       published.push(changed.rows[0]);
     }
