@@ -30,7 +30,7 @@ export async function sendBlogReviewMessage(env, post) {
     : null;
   const fields = [
     { name: "投稿者", value: String(post.authorName || "不明").slice(0, 256), inline: true },
-    { name: "写真", value: String(post.imageCount || 0), inline: true },
+    { name: "写真", value: String(post.imageCount ?? post.images?.length ?? 0), inline: true },
     { name: "状態", value: "承認待ち", inline: true },
     { name: "記事ID", value: String(post.id), inline: false }
   ];
