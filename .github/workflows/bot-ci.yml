@@ -1,0 +1,105 @@
+name: Discord bot CI
+on:
+  push:
+    branches: [feature/discord-blog-system]
+    paths:
+      - "bot/**"
+      - "scripts/check-deployment-docs.mjs"
+      - ".gitignore"
+      - ".github/workflows/bot-ci.yml"
+  pull_request:
+    paths:
+      - "bot/**"
+      - "scripts/check-deployment-docs.mjs"
+      - ".gitignore"
+      - ".github/workflows/bot-ci.yml"
+jobs:
+  syntax-and-migrations:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: ohisama_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d ohisama_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    defaults:
+      run:
+        working-directory: bot
+    env:
+      DISCORD_TOKEN: ci-only-not-a-real-token
+      DISCORD_APPLICATION_ID: "123456789012345678"
+      DISCORD_GUILD_ID: "123456789012345678"
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ohisama_ci
+      DATABASE_SSL: "false"
+      ADMIN_REVIEW_CHANNEL_ID: "123456789012345678"
+      ADMIN_LOG_CHANNEL_ID: "123456789012345678"
+      S3_ENDPOINT: http://localhost:5000
+      S3_PUBLIC_BASE_URL: http://localhost:5000/ohisama-ci-images
+      S3_REGION: us-east-1
+      S3_FORCE_PATH_STYLE: "true"
+      S3_BUCKET: ohisama-ci-backups
+      S3_ACCESS_KEY_ID: ci-moto-access
+      S3_SECRET_ACCESS_KEY: ci-moto-secret
+      OTP_PEPPER: ci-only-otp-pepper-not-a-production-secret-123456789
+      BACKUP_ENCRYPTION_KEY: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: bot/package.json
+      - run: npm install
+      - run: npm run check
+      - name: Validate deployment documentation and environment variable coverage
+        run: node ../scripts/check-deployment-docs.mjs
+      - run: npm test
+      - name: Build production Docker image
+        run: docker build -t ohisama-discord-blog-bot:ci .
+      - name: Apply all database migrations
+        run: npm run migrate
+      - name: Verify migration idempotency and checksums
+        run: npm run migrate
+      - name: Test blog visibility and incident recovery workflows against PostgreSQL
+        env:
+          CI_DB_TESTS: "1"
+        run: npm run test:db
+      - name: Exercise encrypted pg_dump and isolated pg_restore round trip with PostgreSQL 16
+        run: |
+          docker run --rm --network host -e PGPASSWORD=postgres -v "${RUNNER_TEMP}:/backup" postgres:16 bash -euc '
+            createdb -h 127.0.0.1 -U postgres ohisama_restore_source
+            psql -h 127.0.0.1 -U postgres -d ohisama_restore_source -v ON_ERROR_STOP=1 -c "CREATE TABLE restore_smoke(id integer PRIMARY KEY, payload text NOT NULL)" -c "INSERT INTO restore_smoke VALUES (42, chr(98)||chr(97)||chr(99)||chr(107)||chr(117)||chr(112)||chr(45)||chr(115)||chr(109)||chr(111)||chr(107)||chr(101)||chr(45)||chr(111)||chr(107))"
+            pg_dump -h 127.0.0.1 -U postgres -d ohisama_restore_source --format=custom --no-owner --no-acl --file=/backup/ohisama-restore-smoke.dump
+          '
+          node test/backup-restore-smoke.js "${RUNNER_TEMP}/ohisama-restore-smoke.dump" "${RUNNER_TEMP}/ohisama-payload.enc" "${RUNNER_TEMP}/ohisama-encrypted.dump" "${RUNNER_TEMP}/ohisama-decrypted.dump"
+      - name: Start Moto S3-compatible storage
+        run: |
+          docker run -d --name ohisama-moto -p 5000:5000 motoserver/moto:5.2.7
+      - name: Wait for Moto S3-compatible storage
+        run: |
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://localhost:5000/moto-api/ >/dev/null; then
+              echo "Moto S3-compatible server is ready."
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Moto S3-compatible server did not become ready in time."
+          exit 1
+      - name: Verify S3-compatible encrypted backup download and isolated restore
+        run: |
+          node test/s3-backup-restore-smoke.js "${RUNNER_TEMP}/ohisama-encrypted.dump" "${RUNNER_TEMP}/ohisama-s3-downloaded.enc" "${RUNNER_TEMP}/ohisama-s3-decrypted.dump" "${RUNNER_TEMP}/ohisama-restore-smoke.dump"
+          docker run --rm --network host -e PGPASSWORD=postgres -v "${RUNNER_TEMP}:/backup" postgres:16 bash -euc '
+            createdb -h 127.0.0.1 -U postgres ohisama_restore_target
+            pg_restore -h 127.0.0.1 -U postgres -d ohisama_restore_target --no-owner --no-acl /backup/ohisama-s3-decrypted.dump
+            test "$(psql -h 127.0.0.1 -U postgres -d ohisama_restore_target -Atc "SELECT payload FROM restore_smoke WHERE id=42")" = "backup-smoke-ok"
+            pg_restore --list /backup/ohisama-s3-decrypted.dump >/dev/null
+          '

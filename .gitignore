@@ -1,0 +1,35 @@
+# Secrets and local environment files
+.env
+.env.*
+!.env.example
+!.env.*.example
+**/.env
+**/.env.*
+!**/.env.example
+!**/.env.*.example
+
+# Dependencies and generated build/test output
+node_modules/
+**/node_modules/
+coverage/
+dist/
+.tmp/
+tmp/
+
+# Logs and local runtime state
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+
+# Database dumps and encrypted backup artifacts
+*.dump
+*.dump.*
+*.sql.gz
+*.backup
+*.bak
+*.enc
+
+# Private key material (never commit production credentials)
+*.pem
+*.key

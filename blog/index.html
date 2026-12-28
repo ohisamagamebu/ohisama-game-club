@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>BLOG | おひさまゲーム部</title>
-  <link rel="stylesheet" href="../assets/css/style.css?v=20261228-7">
+  <link rel="stylesheet" href="../assets/css/style.css?v=20261228-17">
 </head>
 <body data-page="blog">
   <div id="site-header"></div>
@@ -24,6 +24,9 @@
           <option value="official">公式ブログ</option>
         </select>
         <p>メンバーを選ぶと、そのメンバーの記事だけが表示されます。</p>
+        <label for="blog-search" class="blog-search-label">ブログを検索</label>
+        <input id="blog-search" class="blog-search-input" type="search" placeholder="タイトル・概要・投稿者で検索" autocomplete="off">
+        <p id="blog-result-count" class="blog-result-count" aria-live="polite"></p>
       </div>
     </section>
     <section class="section blog-latest-section">
@@ -36,6 +39,7 @@
       <div class="wrap">
         <div class="blog-section-heading"><div><p class="eyebrow">NEW POST</p><h2>新着ブログ</h2></div></div>
         <div id="blog-grid" class="blog-post-grid"></div>
+        <div class="blog-load-more-wrap"><button id="blog-load-more" class="btn btn-outline" type="button" hidden>もっと見る</button></div>
       </div>
     </section>
     <section class="section blog-members-section">
@@ -46,6 +50,6 @@
     </section>
   </main>
   <div id="site-footer"></div>
-  <script src="../assets/js/site.js?v=20261228-7"></script>
+  <script src="../assets/js/site.js?v=20261228-16"></script>
 </body>
 </html>

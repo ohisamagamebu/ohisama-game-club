@@ -1,0 +1,44 @@
+name: Official website CI
+on:
+  push:
+    branches: [feature/discord-blog-system]
+    paths:
+      - "*.html"
+      - "about/**"
+      - "blog/**"
+      - "contact/**"
+      - "member/**"
+      - "news/**"
+      - "sponsor/**"
+      - "assets/**"
+      - "data/**"
+      - "scripts/**"
+      - ".github/workflows/site-ci.yml"
+  pull_request:
+    paths:
+      - "*.html"
+      - "about/**"
+      - "blog/**"
+      - "contact/**"
+      - "member/**"
+      - "news/**"
+      - "sponsor/**"
+      - "assets/**"
+      - "data/**"
+      - "scripts/**"
+      - ".github/workflows/site-ci.yml"
+jobs:
+  static-site-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check shared JavaScript syntax
+        run: node --check assets/js/site.js
+      - name: Validate site data JSON
+        run: |
+          node --input-type=module -e "import fs from 'node:fs'; for (const file of fs.readdirSync('data').filter(name => name.endsWith('.json'))) { JSON.parse(fs.readFileSync('data/' + file, 'utf8')); console.log('OK', file); }"
+      - name: Verify blog archive progressive loading hooks
+        run: node scripts/check-site.mjs

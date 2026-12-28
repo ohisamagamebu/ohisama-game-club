@@ -1,0 +1,30 @@
+import fs from 'node:fs';
+
+const html = fs.readFileSync('blog/index.html', 'utf8');
+const js = fs.readFileSync('assets/js/site.js', 'utf8');
+const memberProfile = fs.readFileSync('member/profile/index.html', 'utf8');
+
+const checks = [
+  ['blog archive load-more button', html.includes('id="blog-load-more"')],
+  ['blog archive load-more click handler', js.includes("getElementById('blog-load-more')")],
+  ['blog archive page increment', js.includes('blogArchivePage+=1')],
+  ['blog search input', html.includes('id="blog-search"')],
+  ['blog search event handler', js.includes("blogSearchInput?.addEventListener('input'")],
+  ['blog search filtering', js.includes('blogSearchQuery.toLocaleLowerCase')],
+  ['blog API pagination state', js.includes('blogApiHasMore = items.length === 50')],
+  ['blog API offset loading', js.includes("'/api/blogs?limit=50&offset='+blogs.length")],
+  ['blog archive load-more async handler', js.includes("addEventListener('click',async()=>")],
+  ['anonymous blog view tracking', js.includes("'/api/blogs/'+encodeURIComponent(identifier)+'/view")],
+  ['session-scoped visitor token', js.includes("sessionStorage.getItem('ohisama-blog-view-session')")],
+  ['member directory API integration', js.includes("fetch(blogApiBase+'/api/members'")],
+  ['dynamic member profile page', memberProfile.includes('data-page="member-profile"') && memberProfile.includes('site.js?v=')],
+  ['dynamic member profile links', js.includes("member/profile/?id=")],
+  ['external dynamic URLs are restricted to HTTPS', js.includes("parsed.protocol === 'https:' && !parsed.username && !parsed.password")],
+  ['member social links use HTTPS URL validation', js.includes('externalHttpsUrl(m.x)') && js.includes('externalHttpsUrl(m.youtube)')],
+  ['sponsor links use HTTPS URL validation', js.includes('externalHttpsUrl(p.url)')]
+];
+
+for (const [name, passed] of checks) {
+  if (!passed) throw new Error(`Missing required hook: ${name}`);
+  console.log('OK', name);
+}
