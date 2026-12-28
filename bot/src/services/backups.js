@@ -93,8 +93,7 @@ async function createBackup(actorId, kind) {
     const cipher = createCipheriv('aes-256-gcm', key, iv);
     await pipeline(createReadStream(dumpPath), cipher, createWriteStream(encryptedPath, { mode: 0o600 }));
     const authTag = cipher.getAuthTag();
-    const header = Buffer.from(MAGIC + ':' + iv.toString('hex') + ':' + authTag.toString('hex') + '
-', 'utf8');
+    const header = Buffer.from(MAGIC + ':' + iv.toString('hex') + ':' + authTag.toString('hex') + '\n', 'utf8');
     await writeFile(fullPath, header, { mode: 0o600 });
     const hash = createHash('sha256');
     hash.update(header);
