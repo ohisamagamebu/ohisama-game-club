@@ -99,6 +99,7 @@ async function createEmergencyReleaseRequest(actorId,reason){
   const db=await pool.connect();
   try{
     await db.query('BEGIN');
+    await db.query("DELETE FROM otp_challenges WHERE created_at< NOW()-interval '24 hours'");
     const stop=await db.query("SELECT value FROM system_settings WHERE key='emergency_stop' FOR UPDATE");
     if(stop.rows[0]?.value?.enabled!==true) throw new Error('緊急停止は有効になっていません。');
     const existing=await db.query(
