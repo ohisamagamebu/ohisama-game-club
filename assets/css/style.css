@@ -135,15 +135,17 @@
 
 
 /* HOME blog: four cards in one row, including the official post. */
-.home-blog-section .blog-rail{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:22px;align-items:start}
+#home-blog.home-blog-section .blog-rail,#home-blog{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:22px;align-items:start}
 .home-blog-section .blog-card{display:block;min-width:0}
 .home-blog-section .blog-card:nth-child(even){margin-top:0}
 .home-blog-section .blog-photo{width:100%;aspect-ratio:3/4;margin:0;border-radius:18px}
 .home-blog-section .blog-photo:before,.home-blog-section .blog-photo img{border-radius:18px}
 .home-blog-section .blog-photo .blog-author-icon{width:42px;height:42px;left:-8px;bottom:-8px;font-size:18px}
 .home-blog-section .blog-card-info{padding:12px 4px 4px 42px}
-@media(max-width:900px){
- .home-blog-section .blog-rail{grid-template-columns:repeat(2,minmax(0,1fr));gap:24px 18px}
+/* Keep four cards across on desktop/tablet widths; switch to two only on phones. */
+@media(min-width:641px){
+ #home-blog.home-blog-section .blog-card{display:block}
+ #home-blog{display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr))!important;gap:22px!important;align-items:start}
 }
 @media(max-width:640px){
  .home-blog-section .blog-rail{grid-template-columns:repeat(2,minmax(0,1fr));gap:22px 14px}
