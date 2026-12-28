@@ -403,6 +403,7 @@ async function handleDiscordInteraction(request, env, ctx) {
     const userValue=name=>{const id=value(name);return id?(interaction.data.resolved?.users?.[id]?.id||id):null;};
     const adminCommands=new Set(["incident-create","incident-update","recovery-report","recovery-task-create","recovery-task-assign","recovery-task-approve"]);
     if(adminCommands.has(command)&&!isAdministratorInteraction(interaction,env)) return json({type:4,data:{content:"管理者専用機能です。",flags:64}});
+    if(command==="recovery-task-approve") return startBlogApprovalOtp(env,interaction,ctx,"admin_recovery_task_approve",{taskId:value("task-id")});
     const task=(async()=>{
       let content;
       try {
@@ -630,6 +631,9 @@ async function handleDiscordInteraction(request, env, ctx) {
                 "ブログ「" + post.title + "」は却下されました。理由：" + payload.reason
               ).catch(() => {});
               content = "本人確認が完了し、ブログを却下しました。";
+            } else if (verification.action === "admin_recovery_task_approve") {
+              await approveRecoveryTaskWorker(env, { taskId: payload.taskId, actorId: userId });
+              content = "本人確認が完了し、復旧タスクを最終承認しました。復旧報告書を作成しました。";
             } else {
               content = "この確認コードに対応する操作はWorkers版にまだ移行されていません。";
             }
