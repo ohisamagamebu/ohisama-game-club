@@ -49,6 +49,8 @@ safe recovery runbook. The workflow never restores over the live database or
 changes the Worker connection string automatically. A live database backup
 run and a supervised isolated restore drill remain release prerequisites.
 
+The Worker Cron also checks active post-recovery incidents every five minutes. It probes the public site and Discord Bot API, records monitoring anomalies, restarts the 24-hour observation window after a monitoring gap or recovered dependency, and resolves an incident only after the window passes with healthy probes. Configure ADMIN_LOG_CHANNEL_ID if monitoring alerts should go to a dedicated channel.
+
 The Prisma Postgres Free plan has a 12-hour point-in-time recovery window and
 no daily managed snapshots. GitHub Actions encrypted artifacts provide the
 additional rolling copy. Cloudinary image bytes are external to PostgreSQL and
@@ -59,12 +61,14 @@ must be handled separately during recovery.
 Set Worker secrets only with Wrangler secrets; never commit them:
 
 - DISCORD_PUBLIC_KEY: Discord application's public key.
-- DISCORD_BOT_TOKEN: Bot Token used only for review-channel messages and DMs.
-- ADMIN_REVIEW_CHANNEL_ID: Discord channel ID for blog approval requests.
+- DISCORD_BOT_TOKEN: Bot Token used for review cards, DMs, and health probes.
+- ADMIN_REVIEW_CHANNEL_ID: Discord channel ID for blog/emergency approval requests.
+- ADMIN_LOG_CHANNEL_ID: optional Discord channel ID for post-recovery monitoring alerts; falls back to the review channel when omitted.
 - DATABASE_URL: Prisma Postgres direct connection string for @prisma/ppg.
 - OTP_PEPPER: random secret of at least 32 characters.
 - BLOG_ADMIN_ROLE_IDS, SERVER_ADMIN_ROLE_IDS: optional comma-separated
   Discord role IDs allowed to use admin-only Worker commands.
+- PUBLIC_SITE_HEALTH_URL: optional HTTPS URL for the public-site monitoring probe; defaults to PUBLIC_SITE_ORIGIN.
 - CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET:
   Cloudinary credentials used only by the Worker for signed image uploads
   and cleanup.
