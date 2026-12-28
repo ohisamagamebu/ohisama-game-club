@@ -91,7 +91,7 @@ function isAdmin(memberOrInteraction){
 }
 async function adminLog(text){
   const ch=await client.channels.fetch(config.logChannelId).catch(()=>null);
-  if(ch?.isTextBased()) await ch.send({content:text}).catch(console.error);
+  if(ch?.isTextBased()) await ch.send({content:text,allowedMentions:{parse:[]}}).catch(console.error);
 }
 let enhancedMonitoringRunning=false;
 async function runEnhancedMonitoring(){
@@ -909,7 +909,7 @@ client.on(Events.InteractionCreate,async i=>{
         const post=await rejectPost(payload.postId,i.user.id,payload.reason);
         const channel=await client.channels.fetch(payload.channelId).catch(()=>null);
         const message=payload.messageId&&channel?.messages?.fetch?await channel.messages.fetch(payload.messageId).catch(()=>null):null;
-        if(message)await message.edit({content:'却下済み：'+payload.reason,embeds:message.embeds,components:[]});
+        if(message)await message.edit({content:'却下済み：'+payload.reason,embeds:message.embeds,components:[],allowedMentions:{parse:[]}});
         const author=await client.users.fetch(post.author_discord_id).catch(()=>null);
         await author?.send('ブログ「'+post.title+'」は却下されました。理由：'+payload.reason).catch(()=>{});
         await adminLog('BLOG REJECTED: '+post.id+' by '+i.user.id);
