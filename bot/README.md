@@ -12,7 +12,9 @@ Discordで投稿を受け付け、管理者の承認後に公開するBot/APIで
 ## 初期実装に含まれる機能
 - Discordコマンド登録（/panel、/blog-submit）
 - タイトル100文字、本文最大10,000文字、画像最大10枚の投稿申請
-- 画像形式と8MB上限の検査、S3互換ストレージへの保存
+- `/blog-submit` の公式ブログ指定（管理者専用）とメンバー記事の区別
+- 画像形式と8MB上限の検査、Discord CDN URLの検証、画像実データのシグネチャ確認、S3互換ストレージへの保存
+- 記事状態変更と監査ログの同一DBトランザクション化
 - 管理者ロール確認付き承認・却下ボタン
 - 却下理由入力と投稿者DM通知
 - 管理パネルの承認待ち件数・公開件数・稼働状況
@@ -28,8 +30,9 @@ Discordで投稿を受け付け、管理者の承認後に公開するBot/APIで
 2. `npm run migrate` でDBマイグレーションを適用します（適用履歴とチェックサムを記録し、適用済みSQLの改変を検知します）。
 3. .env.example を .env にコピーし、Discord Developer PortalのBot Token等をサーバー環境変数に設定します。Tokenや秘密鍵をGitHubへコミットしないでください。
 4. npm install
-5. `npm run register`
-6. `npm start`
+5. `npm run migrate`（未適用のDBマイグレーションを適用）
+6. `npm run register`
+7. `npm start`
 
 ## 公開API
 - GET /health
@@ -50,3 +53,13 @@ Discordで投稿を受け付け、管理者の承認後に公開するBot/APIで
 - PostgreSQL advisory lockで同時実行を防ぎます。
 - 適用済みSQLのSHA-256を保存し、過去のマイグレーションが変更されていた場合は停止します。既存DBへ追加変更する場合は新しい番号のSQLファイルを作成してください。
 - ブログ画像はDB側でも10枚上限（position 0〜9）、8MB上限、許可MIMEタイプを制約として検証します。
+
+
+## 公開サイト接続
+リポジトリルートの `data/blog-config.json` にAPIのHTTPSベースURLを設定すると、HOME・ブログ一覧・記事詳細が公開済み記事をAPIから取得します。空欄なら従来の静的ブログデータへフォールバックします。APIのCORS許可オリジンは `PUBLIC_SITE_ORIGIN` で設定します。
+
+## 画像の安全性
+- HTTPSのDiscord CDNホストからのみ取得し、リダイレクトは拒否します。
+- Content-Lengthとストリーム読み込みの両方で8MB上限を強制します。
+- JPEG/PNG/GIF/WebPの実データシグネチャを確認し、MIMEタイプ偽装を拒否します。
+- DB側でも画像数（position 0〜9）、サイズ、MIMEタイプを制約します。
