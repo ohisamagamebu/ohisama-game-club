@@ -1,5 +1,5 @@
 import { randomUUID, createCipheriv, createDecipheriv, createHash } from 'node:crypto';
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { mkdtemp, open, rm, stat, writeFile } from 'node:fs/promises';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -72,6 +72,7 @@ export async function createManualBackup(actorId) {
   const id = randomUUID();
   const dumpPath = join(workdir, 'database.dump');
   const encryptedPath = join(workdir, 'database.dump.enc');
+  const fullPath = join(workdir, 'database.full.enc');
   let locked = false;
   let runCreated = false;
   try {
@@ -90,30 +91,27 @@ export async function createManualBackup(actorId) {
 
     const iv = Buffer.from(randomUUID().replaceAll('-', '').slice(0, 24), 'hex');
     const cipher = createCipheriv('aes-256-gcm', key, iv);
-    const hash = createHash('sha256');
-    await pipeline(
-      createReadStream(dumpPath),
-      cipher,
-      hashTransform(hash),
-      createWriteStream(encryptedPath, { mode: 0o600 })
-    );
+    await pipeline(createReadStream(dumpPath), cipher, createWriteStream(encryptedPath, { mode: 0o600 }));
     const authTag = cipher.getAuthTag();
     const header = Buffer.from(MAGIC + ':' + iv.toString('hex') + ':' + authTag.toString('hex') + '\\n', 'utf8');
-    const payload = await readFile(encryptedPath);
-    const full = Buffer.concat([header, payload]);
-    const checksum = createHash('sha256').update(full).digest('hex');
+    await writeFile(fullPath, header, { mode: 0o600 });
+    const hash = createHash('sha256');
+    hash.update(header);
+    await pipeline(createReadStream(encryptedPath), hashTransform(hash), createWriteStream(fullPath, { flags: 'a', mode: 0o600 }));
+    const fullInfo = await stat(fullPath);
+    const checksum = hash.digest('hex');
     const storageKey = 'backups/database/' + new Date().toISOString().slice(0,10) + '/' + id + '.dump.enc';
     await pool.query(
       'UPDATE backup_runs SET detail=$2::jsonb WHERE id=$1',
       [id, JSON.stringify({ requestedBy: actorId, encryption: 'AES-256-GCM', format: 'pg_dump custom', dumpSizeBytes: dumpInfo.size })]
     );
-    await import('@aws-sdk/client-s3').then(({PutObjectCommand}) => s3.send(new PutObjectCommand({
-      Bucket: config.s3Bucket, Key: storageKey, Body: full, ContentLength: full.length,
+    await s3.send(new PutObjectCommand({
+      Bucket: config.s3Bucket, Key: storageKey, Body: createReadStream(fullPath), ContentLength: fullInfo.size,
       ContentType: 'application/octet-stream', ServerSideEncryption: 'AES256',
       Metadata: { 'backup-id': id, 'sha256': checksum }
-    })));
+    }));
     await updateRun(id, 'completed', {
-      storageKey, checksum, sizeBytes: full.length,
+      storageKey, checksum, sizeBytes: fullInfo.size,
       detail: { requestedBy: actorId, encryption: 'AES-256-GCM', format: 'pg_dump custom', verified: false }
     });
     await pool.query(
@@ -149,10 +147,13 @@ export async function verifyBackup(backupId, actorId) {
     await pipeline(object.Body, hashTransform(hash), createWriteStream(encryptedPath, { mode: 0o600 }));
     const actualChecksum = hash.digest('hex');
     if (actualChecksum !== backup.checksum) throw new Error('チェックサムが一致しません。バックアップを使用しないでください。');
-    const bytes = await readFile(encryptedPath);
-    const newline = bytes.indexOf(10);
-    if (newline < 0 || newline > 200) throw new Error('バックアップヘッダーが不正です。');
-    const header = bytes.subarray(0, newline).toString('utf8').split(':');
+    const handle = await open(encryptedPath, 'r');
+    const headerBuffer = Buffer.alloc(200);
+    const { bytesRead } = await handle.read(headerBuffer, 0, headerBuffer.length, 0);
+    await handle.close();
+    const newline = headerBuffer.subarray(0, bytesRead).indexOf(10);
+    if (newline < 0 || newline > 150) throw new Error('バックアップヘッダーが不正です。');
+    const header = headerBuffer.subarray(0, newline).toString('utf8').split(':');
     if (header.length !== 3 || header[0] !== MAGIC || !/^[a-f0-9]{24}$/.test(header[1]) || !/^[a-f0-9]{32}$/.test(header[2])) {
       throw new Error('バックアップ形式またはヘッダーが不正です。');
     }
