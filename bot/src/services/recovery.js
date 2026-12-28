@@ -39,7 +39,7 @@ export async function assignRecoveryTask({ taskId, assigneeId, actorId }) {
 export async function listRecoveryTasks(limit = 10) {
   const safe = Math.max(1, Math.min(20, Number(limit) || 10));
   const result = await pool.query(
-    'SELECT id,title,status,severity,assignees,due_at,created_by_discord_id,completed_by_discord_id,tested_by_discord_id,final_approved_by_discord_id,updated_at FROM development_tasks ORDER BY CASE status WHEN \'approved\' THEN 2 WHEN \'verified\' THEN 1 ELSE 0 END, due_at ASC NULLS LAST, created_at DESC LIMIT $1',
+    'SELECT id,title,status,severity,assignees,due_at,incident_id,progress_note,created_by_discord_id,completed_by_discord_id,tested_by_discord_id,final_approved_by_discord_id,updated_at FROM development_tasks ORDER BY CASE status WHEN \'approved\' THEN 2 WHEN \'verified\' THEN 1 ELSE 0 END, due_at ASC NULLS LAST, created_at DESC LIMIT $1',
     [safe]
   );
   return result.rows;
@@ -130,7 +130,7 @@ export async function approveRecoveryTask({ taskId, actorId }) {
   const db = await pool.connect();
   try {
     await db.query('BEGIN');
-    const found = await db.query('SELECT t.*,i.root_cause,i.impact,i.stopped_at,i.recovered_at,i.prevention FROM development_tasks t LEFT JOIN incidents i ON i.id=t.incident_id WHERE t.id=$1 FOR UPDATE OF t', [taskId]);
+    const found = await db.query('SELECT t.*,i.summary AS incident_summary,i.root_cause,i.impact,i.stopped_at,i.recovered_at,i.prevention FROM development_tasks t LEFT JOIN incidents i ON i.id=t.incident_id WHERE t.id=$1 FOR UPDATE OF t', [taskId]);
     const task = found.rows[0];
     if (!task || task.status !== 'verified') throw new Error('第三者テスト合格済みのタスクだけ最終承認できます。');
     if (task.created_by_discord_id === actorId || task.completed_by_discord_id === actorId || task.tested_by_discord_id === actorId) {
@@ -144,7 +144,7 @@ export async function approveRecoveryTask({ taskId, actorId }) {
     await db.query(
       `INSERT INTO recovery_reports(task_id,incident_id,title,severity,summary,completion_report,test_result,created_by_discord_id,completed_by_discord_id,tested_by_discord_id,approved_by_discord_id,root_cause,impact,stopped_at,recovered_at,prevention,recovery_work)
        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
-      [taskId, task.incident_id || null, updated.title, updated.severity, updated.description || '', updated.completion_report || '', updated.test_result || '', updated.created_by_discord_id, updated.completed_by_discord_id, updated.tested_by_discord_id, actorId, task.root_cause || null, task.impact || null, task.stopped_at || null, task.recovered_at || null, task.prevention || null, updated.completion_report || '']
+      [taskId, task.incident_id || null, updated.title, updated.severity, task.incident_summary || updated.description || '', updated.completion_report || '', updated.test_result || '', updated.created_by_discord_id, updated.completed_by_discord_id, updated.tested_by_discord_id, actorId, task.root_cause || null, task.impact || null, task.stopped_at || null, task.recovered_at || null, task.prevention || null, updated.completion_report || '']
     );
     await db.query(
       "INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,after_state,success) VALUES($1,'recovery.task_approve','development_task',$2,$3::jsonb,true)",
@@ -254,7 +254,7 @@ export async function updateIncident({ incidentId, actorId, status, rootCause, i
     if (!before) throw new Error('障害記録が見つかりません。');
     const result = await db.query(
       `UPDATE incidents SET status=$2,root_cause=$3,impact=$4,prevention=$5,
-       recovered_at=CASE WHEN $2='resolved' THEN COALESCE(recovered_at,NOW()) ELSE recovered_at END,
+       recovered_at=CASE WHEN $2='resolved' THEN COALESCE(recovered_at,NOW()) ELSE NULL END,
        resolved_at=CASE WHEN $2='resolved' THEN COALESCE(resolved_at,NOW()) ELSE NULL END,
        updated_at=NOW(),details=COALESCE(details,'{}'::jsonb)||$6::jsonb WHERE id=$1 RETURNING *`,
       [incidentId, status, fields.rootCause, fields.impact, fields.prevention, JSON.stringify(fields)]
