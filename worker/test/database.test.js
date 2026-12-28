@@ -83,3 +83,38 @@ test("draft image remove validates the slot before database access", async () =>
     /写真番号は0〜9/
   );
 });
+
+
+test("approval submission rejects timestamps without a timezone before database access", async () => {
+  const { submitDraftForApproval } = await import("../src/database.js");
+  await assert.rejects(
+    submitDraftForApproval({}, {
+      actorId: "123456789012345678",
+      postId: "00000000-0000-4000-8000-000000000001",
+      scheduledAt: "2027-01-10T12:00:00"
+    }),
+    /タイムゾーン付きISO 8601/
+  );
+});
+
+test("OTP issuance rejects malformed Discord IDs before database access", async () => {
+  const { issueOtpChallenge } = await import("../src/database.js");
+  await assert.rejects(
+    issueOtpChallenge({ OTP_PEPPER: "x".repeat(32) }, {
+      userId: "bad-id",
+      action: "admin_blog_approve",
+      payload: {}
+    }),
+    /本人確認情報が不正/
+  );
+});
+
+test("OTP verification rejects malformed challenge identity without database access", async () => {
+  const { verifyOtpChallenge } = await import("../src/database.js");
+  const result = await verifyOtpChallenge({}, {
+    userId: "bad-id",
+    challengeId: "not-a-uuid",
+    code: "123456"
+  });
+  assert.equal(result.ok, false);
+});
