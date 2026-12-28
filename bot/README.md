@@ -25,11 +25,11 @@ Discordで投稿を受け付け、管理者の承認後に公開するBot/APIで
 
 ## セットアップ
 1. PostgreSQLとS3互換ストレージを用意します。
-2. migrations/001_initial.sql をDBに適用します。
+2. `npm run migrate` でDBマイグレーションを適用します（適用履歴とチェックサムを記録し、適用済みSQLの改変を検知します）。
 3. .env.example を .env にコピーし、Discord Developer PortalのBot Token等をサーバー環境変数に設定します。Tokenや秘密鍵をGitHubへコミットしないでください。
 4. npm install
-5. npm run register
-6. npm start
+5. `npm run register`
+6. `npm start`
 
 ## 公開API
 - GET /health
@@ -43,3 +43,10 @@ Discordで投稿を受け付け、管理者の承認後に公開するBot/APIで
 - BotはまだDiscordサーバーに招待・接続していません。サーバーへの導入や権限変更は管理者自身の明示的な操作が必要です。
 - 画像URLの生成はSupabase Storage S3 endpoint形式を想定した初期実装です。採用ストレージに合わせて最終確認してください。
 - 画像アップロードはDBトランザクション外のオブジェクト保存を伴うため、本番前に孤立ファイルの清掃ジョブを追加します。
+
+
+## データベースマイグレーション
+- `npm run migrate` は番号付きSQLを順番に適用します。
+- PostgreSQL advisory lockで同時実行を防ぎます。
+- 適用済みSQLのSHA-256を保存し、過去のマイグレーションが変更されていた場合は停止します。既存DBへ追加変更する場合は新しい番号のSQLファイルを作成してください。
+- ブログ画像はDB側でも10枚上限（position 0〜9）、8MB上限、許可MIMEタイプを制約として検証します。
