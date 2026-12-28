@@ -25,6 +25,7 @@ tests pass.
   - `/blog-stats` — privately show the published blog view ranking; requires Discord Administrator permission or a configured admin role.
 - Deferred interaction responses for database-backed commands, followed by an interaction-webhook edit.
 - Review-channel messages with approve/reject buttons; approval requires a DM-delivered six-digit OTP, and rejection requires a reason plus OTP.
+- Transactional review-notification outbox: submission and notification enqueue happen in the same database transaction; failed Discord delivery is retried by the five-minute Cron trigger with a ten-minute processing lease.
 - OTP challenge issuance, per-user rate limiting, five-minute expiry, three attempts, HMAC-SHA256 hashing, and audit events.
 - Cron-based scheduled publishing with transactional row locking, emergency-stop enforcement, and author DM notifications.
 - Cloudinary image adapter with signed server-side uploads, strict Discord CDN host validation, MIME/magic-byte checks, 8 MB per-image limit, and cleanup on database transaction failure.
@@ -33,9 +34,12 @@ tests pass.
 - Cron trigger configured for five-minute scheduled publishing passes.
 - Unit tests for signatures, replay-window rejection, health configuration, public API pagination, interaction routing, admin authorization, image validation/upload signing, OTP validation, and scheduled-handler behavior.
 
-The public API routes query the existing PostgreSQL schema. The SQL migrations
-under `bot/migrations/` still need to be applied to the Prisma Postgres
-instance before data-backed routes can return real records.
+The public API routes query the existing PostgreSQL schema. Apply all SQL migrations
+under `bot/migrations/` in numeric order, including `017_blog_review_notification_outbox.sql`,
+to the Prisma Postgres instance before data-backed routes can return real records.
+The review outbox provides at-least-once delivery: a crash after Discord accepts a
+message but before the database records success can result in a duplicate review
+message after the lease expires.
 
 The remaining Discord commands, backups, and recovery workflows are **not yet ported**. Commands not yet ported return a clear migration notice rather than
 pretending the operation succeeded.
