@@ -159,7 +159,18 @@ export async function approveRecoveryTask({ taskId, actorId }) {
     const found = await db.query('SELECT t.*,i.summary AS incident_summary,i.status AS incident_status,i.root_cause,i.impact,i.stopped_at,i.recovered_at,i.prevention FROM development_tasks t LEFT JOIN incidents i ON i.id=t.incident_id WHERE t.id=$1 FOR UPDATE OF t', [taskId]);
     const task = found.rows[0];
     if (!task || task.status !== 'verified') throw new Error('第三者テスト合格済みのタスクだけ最終承認できます。');
-    if (task.incident_id && (!['monitoring','resolved'].includes(task.incident_status) || !task.root_cause || !task.impact || !task.stopped_at || !task.recovered_at || !task.prevention)) throw new Error('関連障害の原因・影響・停止/復旧時刻・再発防止策を記録し、障害状態を「監視中」または「解決済み」にし、復旧情報を揃えてから最終承認してください。');
+    if (task.incident_id) {
+      const incidentResult = await db.query('SELECT id,summary,status,root_cause,impact,stopped_at,recovered_at,prevention FROM incidents WHERE id=$1 FOR SHARE', [task.incident_id]);
+      const incident = incidentResult.rows[0];
+      if (!incident) throw new Error('関連する障害記録が見つかりません。');
+      Object.assign(task, {
+        incident_summary: incident.summary, incident_status: incident.status,
+        root_cause: incident.root_cause, impact: incident.impact,
+        stopped_at: incident.stopped_at, recovered_at: incident.recovered_at,
+        prevention: incident.prevention
+      });
+      if (!['monitoring','resolved'].includes(task.incident_status) || !task.root_cause || !task.impact || !task.stopped_at || !task.recovered_at || !task.prevention) throw new Error('関連障害の原因・影響・停止/復旧時刻・再発防止策を記録し、障害状態を「監視中」または「解決済み」にし、復旧情報を揃えてから最終承認してください。');
+    }
     if (task.created_by_discord_id === actorId || task.completed_by_discord_id === actorId || task.tested_by_discord_id === actorId) {
       throw new Error('作成者・作業完了者・テスト担当者は最終承認できません。別の管理者が承認してください。');
     }
