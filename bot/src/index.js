@@ -6,6 +6,7 @@ import {pool,query,healthCheck} from './db.js';
 import {audit} from './services/audit.js';
 import {approvePost,editPostForReapproval,listMyDrafts,publishDueScheduledPosts,rejectPost,saveDraft,submitDraftForApproval,submitPost,updateDraft} from './services/blog.js';
 import {issueOtpChallenge,invalidateOtpChallenge,verifyOtpChallenge} from './services/otp.js';
+import {grantRecoveryProxy,hasProxyPermission,listProxyDelegations,revokeProxyDelegation} from './services/delegations.js';
 
 const client=new Client({intents:[GatewayIntentBits.Guilds,GatewayIntentBits.GuildMembers]});
 const app=express();
@@ -320,13 +321,35 @@ async function panelReply(interaction){
 client.on(Events.InteractionCreate,async i=>{
   try{
     if(i.isChatInputCommand()&&i.commandName==='recovery-progress'){
-      if(!isAdmin(i))return i.reply({content:'管理者専用機能です。',ephemeral:true});
+      const authorized=isAdmin(i)||await hasProxyPermission(i.user.id,'recovery:progress');
+      if(!authorized)return i.reply({content:'管理者または復旧進捗更新の代理権限が必要です。',ephemeral:true});
       await i.deferReply({ephemeral:true});
       const progress=i.options.getString('progress',true).trim();
       if(!progress)return i.editReply('復旧進捗を入力してください。');
       const state=await updateRecoveryProgress(i.user.id,progress);
       await adminLog('RECOVERY PROGRESS UPDATED by '+i.user.id+': '+progress);
       return i.editReply('復旧進捗を更新しました。次回の定期通知にも反映されます。');
+    }
+    if(i.isChatInputCommand()&&i.commandName==='proxy-admin-grant'){
+      if(!isAdmin(i))return i.reply({content:'サーバー管理者・ブログ管理者専用機能です。',ephemeral:true});
+      await i.deferReply({ephemeral:true});
+      const target=i.options.getUser('member',true),hours=i.options.getInteger('hours',true);
+      const delegation=await grantRecoveryProxy({userId:target.id,grantedBy:i.user.id,hours});
+      await adminLog('PROXY RECOVERY GRANTED: '+delegation.id+' to '+target.id+' by '+i.user.id);
+      return i.editReply('代理権限を付与しました。\n対象：'+target.tag+'\n権限：復旧進捗の更新のみ\n期限：'+new Date(delegation.valid_until).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})+'\nID：'+delegation.id+'\n※緊急停止・解除・承認・投稿管理はできません。');
+    }
+    if(i.isChatInputCommand()&&i.commandName==='proxy-admin-list'){
+      if(!isAdmin(i))return i.reply({content:'サーバー管理者・ブログ管理者専用機能です。',ephemeral:true});
+      const rows=await listProxyDelegations(20);
+      const body=rows.length?rows.map(d=>'ID：'+d.id+'\n対象：'+d.discord_user_id+'\n権限：'+d.permissions.join(', ')+'\n期限：'+new Date(d.valid_until).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})+'\n状態：'+(d.revoked_at?'失効':new Date(d.valid_until).getTime()<=Date.now()?'期限切れ':'有効')).join('\n\n'):'代理権限は登録されていません。';
+      return i.reply({content:body.slice(0,1900),ephemeral:true});
+    }
+    if(i.isChatInputCommand()&&i.commandName==='proxy-admin-revoke'){
+      if(!isAdmin(i))return i.reply({content:'サーバー管理者・ブログ管理者専用機能です。',ephemeral:true});
+      await i.deferReply({ephemeral:true});
+      const delegation=await revokeProxyDelegation({delegationId:i.options.getString('delegation-id',true),actorId:i.user.id});
+      await adminLog('PROXY RECOVERY REVOKED: '+delegation.id+' user '+delegation.discord_user_id+' by '+i.user.id);
+      return i.editReply('代理権限を即時失効しました。対象ID：'+delegation.discord_user_id);
     }
     if(i.isChatInputCommand()&&i.commandName==='emergency-status'){
       if(!isAdmin(i))return i.reply({content:'管理者専用機能です。',ephemeral:true});
