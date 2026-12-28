@@ -1,17 +1,34 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 
 test('incident-linked recovery workflow enforces independent review and snapshots the incident', {
   skip: process.env.CI_DB_TESTS !== '1'
 }, async () => {
   const { pool } = await import('../src/db.js');
+  const { approvePost, requestRepublishPost, unpublishPost } = await import('../src/services/blog.js');
   const {
     approveRecoveryTask, completeRecoveryTask, createIncident, createRecoveryTask,
     getRecoveryReport, testRecoveryTask, updateIncident, updateRecoveryTask
   } = await import('../src/services/recovery.js');
   let incidentId = null;
   let taskId = null;
+  let blogPostId = null;
   try {
+    const slug='ci-blog-lifecycle-'+randomUUID();
+    const inserted=await pool.query(
+      "INSERT INTO blog_posts(slug,author_discord_id,author_name,title,body_markdown,status,published_at,is_official) VALUES($1,'ci-blog-author','CI author','CI blog lifecycle','CI blog body','published',NOW(),false) RETURNING id",
+      [slug]
+    );
+    blogPostId=inserted.rows[0].id;
+    const hidden=await unpublishPost({postId:blogPostId,actorId:'ci-blog-admin',reason:'CI lifecycle test'});
+    assert.equal(hidden.status,'hidden','unpublish must immediately hide a public post');
+    const resubmitted=await requestRepublishPost({postId:blogPostId,actorId:'ci-republisher'});
+    assert.equal(resubmitted.status,'pending','republish must return the hidden post to approval queue');
+    await assert.rejects(approvePost(blogPostId,'ci-republisher'),/自分で承認|編集した管理者/);
+    const published=await approvePost(blogPostId,'ci-independent-approver');
+    assert.equal(published.status,'published','an independent administrator can approve republishing');
+
     const incident = await createIncident({
       severity: 'high',
       summary: 'CI recovery workflow smoke test',
@@ -105,6 +122,12 @@ test('incident-linked recovery workflow enforces independent review and snapshot
     assert.equal(report.test_result, 'Independent CI verification passed');
     assert.equal(report.approved_by_discord_id, 'ci-final-approver');
   } finally {
+    if (blogPostId) {
+      await pool.query('DELETE FROM blog_post_versions WHERE post_id=$1',[blogPostId]);
+      await pool.query('DELETE FROM blog_images WHERE post_id=$1',[blogPostId]);
+      await pool.query('DELETE FROM scheduled_jobs WHERE target_id=$1',[blogPostId]);
+      await pool.query('DELETE FROM blog_posts WHERE id=$1',[blogPostId]);
+    }
     if (taskId) {
       await pool.query('DELETE FROM recovery_reports WHERE task_id=$1', [taskId]);
       await pool.query('DELETE FROM development_tasks WHERE id=$1', [taskId]);
