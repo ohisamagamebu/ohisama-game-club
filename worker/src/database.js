@@ -1225,6 +1225,7 @@ export async function getRecoveryReportWorker(env, reportId) {
   return rows[0];
 }
 
+
 const RECOVERY_PROXY_PERMISSIONS = {
   progress: ["recovery:progress"],
   tasks: ["recovery:tasks"],
@@ -1249,22 +1250,22 @@ export async function activateEmergencyStopWorker(env, actorId, reason) {
     const stoppedAt=new Date().toISOString();
     const incidentRows=await tx.sql`
       INSERT INTO incidents(severity,status,summary,impact,stopped_at,created_by_discord_id,details)
-      VALUES ('high','open',${clean${,
+      VALUES ('high','open',${clean},
         '緊急停止によりブログ投稿・編集・承認・公開などの書き込み操作を停止。公開サイトの閲覧APIは継続。',
-        ${stoppedAt${::timestamptz,${actorId${,${JSON.stringify({source:"emergency-stop",reason:clean})${::jsonb)
+        ${stoppedAt}::timestamptz,${actorId},${JSON.stringify({source:"emergency-stop",reason:clean})}::jsonb)
       RETURNING id
     `.collect();
     const state={enabled:true,reason:clean,actorId,stoppedAt,incidentId:incidentRows[0].id};
     const changed=await tx.sql`
-      UPDATE system_settings SET value=${JSON.stringify(state)${::jsonb,
-        updated_by_discord_id=${actorId${,updated_at=NOW()
+      UPDATE system_settings SET value=${JSON.stringify(state)}::jsonb,
+        updated_by_discord_id=${actorId},updated_at=NOW()
       WHERE key='emergency_stop' RETURNING key
     `.collect();
     if(changed.length!==1) throw new Error("緊急停止設定の更新を確認できなかったため、停止処理を中断しました。");
     await tx.sql.exec`
       INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,before_state,after_state,success,detail)
-      VALUES (${actorId${,'system.emergency_stop','system','emergency_stop',
-        ${JSON.stringify(setting)${::jsonb,${JSON.stringify(state)${::jsonb,true,${clean${)
+      VALUES (${actorId},'system.emergency_stop','system','emergency_stop',
+        ${JSON.stringify(setting)}::jsonb,${JSON.stringify(state)}::jsonb,true,${clean})
     `;
     return {changed:true,state};
   });
@@ -1281,15 +1282,15 @@ export async function updateRecoveryProgressWorker(env, actorId, progress) {
     if(previous?.enabled!==true) throw new Error("緊急停止中ではありません。");
     const next={...previous,recoveryProgress:clean,progressUpdatedAt:new Date().toISOString(),progressUpdatedBy:actorId};
     await tx.sql.exec`
-      UPDATE system_settings SET value=${JSON.stringify(next)${::jsonb,
-        updated_by_discord_id=${actorId${,updated_at=NOW()
+      UPDATE system_settings SET value=${JSON.stringify(next)}::jsonb,
+        updated_by_discord_id=${actorId},updated_at=NOW()
       WHERE key='emergency_stop'
     `;
     await tx.sql.exec`
       INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,before_state,after_state,success)
-      VALUES (${actorId${,'system.recovery_progress','system','emergency_stop',
-        ${JSON.stringify({recoveryProgress:previous.recoveryProgress||null})${::jsonb,
-        ${JSON.stringify({recoveryProgress:clean})${::jsonb,true)
+      VALUES (${actorId},'system.recovery_progress','system','emergency_stop',
+        ${JSON.stringify({recoveryProgress:previous.recoveryProgress||null})}::jsonb,
+        ${JSON.stringify({recoveryProgress:clean})}::jsonb,true)
     `;
     return next;
   });
@@ -1300,9 +1301,9 @@ export async function hasRecoveryProxyPermissionWorker(env, userId, permission) 
   if(!["recovery:progress","recovery:tasks"].includes(permission)) return false;
   const rows=await database(env).sql`
     SELECT 1 FROM admin_delegations
-    WHERE discord_user_id=${userId${ AND revoked_at IS NULL
+    WHERE discord_user_id=${userId} AND revoked_at IS NULL
       AND valid_from<=NOW() AND valid_until>NOW()
-      AND permissions @> ${JSON.stringify([permission])${::jsonb
+      AND permissions @> ${JSON.stringify([permission])}::jsonb
     LIMIT 1
   `.collect();
   return rows.length>0;
@@ -1323,13 +1324,13 @@ export async function grantRecoveryProxyWorker(env, input) {
     if(state.enabled) throw new Error("緊急停止中は代理権限の変更を実行できません。");
     const created=await tx.sql`
       INSERT INTO admin_delegations(discord_user_id,granted_by_discord_id,permissions,valid_from,valid_until)
-      VALUES (${userId${,${actorId${,${JSON.stringify(permissions)${::jsonb,NOW(),NOW()+( ${hours${::int*INTERVAL '1 hour'))
+      VALUES (${userId},${actorId},${JSON.stringify(permissions)}::jsonb,NOW(),NOW()+( ${hours}::int*INTERVAL '1 hour'))
       RETURNING id,discord_user_id,granted_by_discord_id,permissions,valid_from,valid_until
     `.collect();
     await tx.sql.exec`
       INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,after_state,success)
-      VALUES (${actorId${,'admin.proxy_grant','admin_delegation',${created[0].id${,
-        ${JSON.stringify({userId,permissions,validUntil:created[0].valid_until})${::jsonb,true)
+      VALUES (${actorId},'admin.proxy_grant','admin_delegation',${created[0].id},
+        ${JSON.stringify({userId,permissions,validUntil:created[0].valid_until})}::jsonb,true)
     `;
     return created[0];
   });
@@ -1339,7 +1340,7 @@ export async function listRecoveryProxiesWorker(env, limit=20) {
   const safe=Math.max(1,Math.min(20,Number(limit)||20));
   return database(env).sql`
     SELECT id,discord_user_id,granted_by_discord_id,permissions,valid_from,valid_until,revoked_at
-    FROM admin_delegations ORDER BY created_at DESC LIMIT ${safe${
+    FROM admin_delegations ORDER BY created_at DESC LIMIT ${safe}
   `.collect();
 }
 
@@ -1352,15 +1353,15 @@ export async function revokeRecoveryProxyWorker(env, input) {
     const stateRows=await tx.sql`SELECT value FROM system_settings WHERE key='emergency_stop' FOR SHARE`.collect();
     const state=stateRows[0]?.value;
     if(!state||typeof state.enabled!=="boolean"||state.enabled) throw new Error("緊急停止設定を確認できないか、緊急停止中のため代理権限を変更できません。");
-    const found=await tx.sql`SELECT id,discord_user_id,permissions,revoked_at FROM admin_delegations WHERE id=${id${::uuid FOR UPDATE`.collect();
+    const found=await tx.sql`SELECT id,discord_user_id,permissions,revoked_at FROM admin_delegations WHERE id=${id}::uuid FOR UPDATE`.collect();
     const row=found[0];
     if(!row) throw new Error("代理権限が見つかりません。");
     if(row.revoked_at) throw new Error("この代理権限はすでに失効しています。");
-    const updated=await tx.sql`UPDATE admin_delegations SET revoked_at=NOW() WHERE id=${id${::uuid RETURNING id,discord_user_id,revoked_at`.collect();
+    const updated=await tx.sql`UPDATE admin_delegations SET revoked_at=NOW() WHERE id=${id}::uuid RETURNING id,discord_user_id,revoked_at`.collect();
     await tx.sql.exec`
       INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,before_state,after_state,success)
-      VALUES (${actorId${,'admin.proxy_revoke','admin_delegation',${id${,
-        ${JSON.stringify({userId:row.discord_user_id,permissions:row.permissions})${::jsonb,
+      VALUES (${actorId},'admin.proxy_revoke','admin_delegation',${id},
+        ${JSON.stringify({userId:row.discord_user_id,permissions:row.permissions})}::jsonb,
         '{"revoked":true}'::jsonb,true)
     `;
     return updated[0];
@@ -1371,6 +1372,6 @@ export async function listRecentAuditWorker(env, limit=10) {
   const safe=Math.max(1,Math.min(20,Number(limit)||10));
   return database(env).sql`
     SELECT actor_discord_id,action,target_type,target_id,created_at
-    FROM audit_logs ORDER BY created_at DESC LIMIT ${safe${
+    FROM audit_logs ORDER BY created_at DESC LIMIT ${safe}
   `.collect();
 }
