@@ -184,6 +184,26 @@ export async function saveDraft({ actorId, authorName, title, body, attachments 
   }finally{client.release();}
 }
 
+
+export async function updateDraft({postId,actorId,title,body}) {
+  const cleanTitle=String(title||'').trim(),cleanBody=String(body||'').trim();
+  if(!cleanTitle||cleanTitle.length>100) throw new Error('タイトルは1〜100文字で入力してください。');
+  if(!cleanBody||cleanBody.length>10000) throw new Error('本文は1〜10,000文字で入力してください。');
+  const client=await pool.connect();
+  try{
+    await client.query('BEGIN');
+    await assertWritesEnabled(client);
+    const found=await client.query("SELECT title,body_markdown FROM blog_posts WHERE id=$1 AND author_discord_id=$2 AND status='draft' FOR UPDATE",[postId,actorId]);
+    const before=found.rows[0];
+    if(!before) throw new Error('自分の下書きが見つかりません。記事IDと状態を確認してください。');
+    const updated=await client.query("UPDATE blog_posts SET title=$3,body_markdown=$4,updated_at=NOW() WHERE id=$1 AND author_discord_id=$2 RETURNING id,title,updated_at",[postId,actorId,cleanTitle,cleanBody]);
+    await writeAudit(client,{actorId,action:'blog.draft_edit',targetId:postId,beforeState:{title:before.title},afterState:{title:cleanTitle,status:'draft'}});
+    await client.query('COMMIT');
+    return updated.rows[0];
+  }catch(error){await client.query('ROLLBACK').catch(()=>{});throw error;}
+  finally{client.release();}
+}
+
 export async function submitDraftForApproval({postId,actorId}) {
   const client=await pool.connect();
   try{
