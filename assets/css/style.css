@@ -104,3 +104,16 @@
  .home-blog-section .blog-photo .blog-author-icon{width:36px;height:36px;left:-7px;bottom:-7px;font-size:16px}
  .home-blog-section .blog-card-info{padding:6px 2px}
 }
+
+/* BLOG archive: keep the new-post list in one vertical column. */
+.blog-post-grid{display:grid;grid-template-columns:1fr;gap:22px}
+.blog-post-grid .blog-archive-card{display:grid;grid-template-columns:150px minmax(0,1fr);gap:22px;align-items:center}
+.blog-post-grid .blog-archive-photo{width:150px;aspect-ratio:3/4;margin:0}
+.blog-post-grid .blog-archive-copy{padding:8px 4px}
+@media(max-width:640px){
+ .blog-post-grid{grid-template-columns:1fr;gap:18px}
+ .blog-post-grid .blog-archive-card{grid-template-columns:100px minmax(0,1fr);gap:14px}
+ .blog-post-grid .blog-archive-photo{width:100px;border-radius:12px}
+ .blog-post-grid .blog-archive-photo img{border-radius:12px}
+ .blog-post-grid .blog-archive-copy{padding:4px 2px}
+}
