@@ -1,0 +1,145 @@
+import { pool } from '../db.js';
+
+const SEVERITY_DAYS = { urgent: 1, important: 3, normal: 7, minor: 30 };
+const VALID_SEVERITIES = new Set(Object.keys(SEVERITY_DAYS));
+
+export async function createRecoveryTask({ title, description, severity = 'normal', assigneeId, actorId }) {
+  const cleanTitle = String(title || '').trim();
+  if (!cleanTitle || cleanTitle.length > 120) throw new Error('タスク名は1〜120文字で入力してください。');
+  if (!VALID_SEVERITIES.has(severity)) throw new Error('重要度が不正です。');
+  if (!actorId) throw new Error('作成者を確認できません。');
+  const result = await pool.query(
+    `INSERT INTO development_tasks(title,description,status,severity,assignees,due_at,created_by_discord_id)
+     VALUES($1,$2,'not_started',$3,$4::jsonb,NOW()+($5::int * INTERVAL '1 day'),$6)
+     RETURNING *`,
+    [cleanTitle, String(description || '').trim().slice(0,2000), severity, JSON.stringify(assigneeId ? [assigneeId] : []), SEVERITY_DAYS[severity], actorId]
+  );
+  const task = result.rows[0];
+  await pool.query(
+    "INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,after_state,success) VALUES($1,'recovery.task_create','development_task',$2,$3::jsonb,true)",
+    [actorId, task.id, JSON.stringify({ title: task.title, severity, assigneeId: assigneeId || null, dueAt: task.due_at })]
+  );
+  return task;
+}
+
+export async function listRecoveryTasks(limit = 10) {
+  const safe = Math.max(1, Math.min(20, Number(limit) || 10));
+  const result = await pool.query(
+    'SELECT id,title,status,severity,assignees,due_at,created_by_discord_id,completed_by_discord_id,tested_by_discord_id,final_approved_by_discord_id,updated_at FROM development_tasks ORDER BY CASE status WHEN \'approved\' THEN 2 WHEN \'verified\' THEN 1 ELSE 0 END, due_at ASC NULLS LAST, created_at DESC LIMIT $1',
+    [safe]
+  );
+  return result.rows;
+}
+
+export async function updateRecoveryTask({ taskId, actorId, status, progress }) {
+  if (!['not_started','in_progress','blocked'].includes(status)) throw new Error('更新できる状態は未着手・作業中・保留です。');
+  const db = await pool.connect();
+  try {
+    await db.query('BEGIN');
+    const found = await db.query('SELECT * FROM development_tasks WHERE id=$1 FOR UPDATE', [taskId]);
+    const task = found.rows[0];
+    if (!task) throw new Error('復旧タスクが見つかりません。');
+    const assigned = Array.isArray(task.assignees) && task.assignees.includes(actorId);
+    if (!assigned) throw new Error('タスク担当者のみ進捗を更新できます。');
+    if (['awaiting_test','verified','approved'].includes(task.status)) throw new Error('完了報告後のタスクは進捗変更できません。');
+    const result = await db.query(
+      'UPDATE development_tasks SET status=$2,description=CASE WHEN $3::text IS NULL OR $3::text=\'\' THEN description ELSE LEFT($3,2000) END,updated_at=NOW() WHERE id=$1 RETURNING *',
+      [taskId, status, String(progress || '').trim()]
+    );
+    await db.query(
+      "INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,before_state,after_state,success) VALUES($1,'recovery.task_update','development_task',$2,$3::jsonb,$4::jsonb,true)",
+      [actorId, taskId, JSON.stringify({ status: task.status }), JSON.stringify({ status, progress: String(progress || '').trim() })]
+    );
+    await db.query('COMMIT');
+    return result.rows[0];
+  } catch (error) {
+    await db.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally { db.release(); }
+}
+
+export async function completeRecoveryTask({ taskId, actorId, report }) {
+  const clean = String(report || '').trim();
+  if (!clean || clean.length > 3000) throw new Error('完了報告は1〜3,000文字で入力してください。');
+  const db = await pool.connect();
+  try {
+    await db.query('BEGIN');
+    const found = await db.query('SELECT * FROM development_tasks WHERE id=$1 FOR UPDATE', [taskId]);
+    const task = found.rows[0];
+    if (!task) throw new Error('復旧タスクが見つかりません。');
+    if (!Array.isArray(task.assignees) || !task.assignees.includes(actorId)) throw new Error('タスク担当者のみ完了報告できます。');
+    if (!['in_progress','blocked'].includes(task.status)) throw new Error('作業中または保留中のタスクのみ完了報告できます。');
+    const result = await db.query(
+      "UPDATE development_tasks SET status='awaiting_test',completed_by_discord_id=$2,completion_report=$3,completed_at=NOW(),updated_at=NOW() WHERE id=$1 RETURNING *",
+      [taskId, actorId, clean]
+    );
+    await db.query(
+      "INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,after_state,success) VALUES($1,'recovery.task_complete','development_task',$2,$3::jsonb,true)",
+      [actorId, taskId, JSON.stringify({ report: clean, status: 'awaiting_test' })]
+    );
+    await db.query('COMMIT');
+    return result.rows[0];
+  } catch (error) {
+    await db.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally { db.release(); }
+}
+
+export async function testRecoveryTask({ taskId, actorId, passed, resultText }) {
+  const clean = String(resultText || '').trim();
+  if (!clean || clean.length > 2000) throw new Error('テスト結果は1〜2,000文字で入力してください。');
+  const db = await pool.connect();
+  try {
+    await db.query('BEGIN');
+    const found = await db.query('SELECT * FROM development_tasks WHERE id=$1 FOR UPDATE', [taskId]);
+    const task = found.rows[0];
+    if (!task || task.status !== 'awaiting_test') throw new Error('第三者テスト待ちのタスクが見つかりません。');
+    if (task.completed_by_discord_id === actorId) throw new Error('完了報告者本人はテストできません。別の担当者が実施してください。');
+    const status = passed ? 'verified' : 'in_progress';
+    const result = await db.query(
+      'UPDATE development_tasks SET status=$2,tested_by_discord_id=$3,test_result=$4,updated_at=NOW() WHERE id=$1 RETURNING *',
+      [taskId, status, actorId, clean]
+    );
+    await db.query(
+      "INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,after_state,success) VALUES($1,'recovery.task_test','development_task',$2,$3::jsonb,true)",
+      [actorId, taskId, JSON.stringify({ passed, result: clean, status })]
+    );
+    await db.query('COMMIT');
+    return result.rows[0];
+  } catch (error) {
+    await db.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally { db.release(); }
+}
+
+export async function approveRecoveryTask({ taskId, actorId }) {
+  const db = await pool.connect();
+  try {
+    await db.query('BEGIN');
+    const found = await db.query('SELECT * FROM development_tasks WHERE id=$1 FOR UPDATE', [taskId]);
+    const task = found.rows[0];
+    if (!task || task.status !== 'verified') throw new Error('第三者テスト合格済みのタスクだけ最終承認できます。');
+    if (task.created_by_discord_id === actorId || task.completed_by_discord_id === actorId || task.tested_by_discord_id === actorId) {
+      throw new Error('作成者・作業完了者・テスト担当者は最終承認できません。別の管理者が承認してください。');
+    }
+    const approved = await db.query(
+      "UPDATE development_tasks SET status='approved',final_approved_by_discord_id=$2,final_approved_at=NOW(),updated_at=NOW() WHERE id=$1 RETURNING *",
+      [taskId, actorId]
+    );
+    const updated = approved.rows[0];
+    await db.query(
+      `INSERT INTO recovery_reports(task_id,title,severity,summary,completion_report,test_result,created_by_discord_id,completed_by_discord_id,tested_by_discord_id,approved_by_discord_id)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+      [taskId, updated.title, updated.severity, updated.description || '', updated.completion_report || '', updated.test_result || '', updated.created_by_discord_id, updated.completed_by_discord_id, updated.tested_by_discord_id, actorId]
+    );
+    await db.query(
+      "INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,after_state,success) VALUES($1,'recovery.task_approve','development_task',$2,$3::jsonb,true)",
+      [actorId, taskId, JSON.stringify({ status: 'approved', reportCreated: true })]
+    );
+    await db.query('COMMIT');
+    return updated;
+  } catch (error) {
+    await db.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally { db.release(); }
+}
