@@ -69,6 +69,11 @@ export const commands = [
   new SlashCommandBuilder().setName('backup-restore-preview').setDescription('DBを変更せずバックアップの復旧内容を事前確認します')
     .addStringOption(o=>o.setName('backup-id').setDescription('バックアップID').setRequired(true)),
   new SlashCommandBuilder().setName('panel').setDescription('おひさまゲーム部の管理パネルを開きます'),
+  new SlashCommandBuilder().setName('blog-unpublish').setDescription('公開中・予約中の記事を非公開にします（管理者専用）')
+    .addStringOption(o=>o.setName('post-id').setDescription('記事ID').setRequired(true))
+    .addStringOption(o=>o.setName('reason').setDescription('非公開理由').setMaxLength(1000).setRequired(true)),
+  new SlashCommandBuilder().setName('blog-republish').setDescription('非公開記事を再公開審査へ申請します（別管理者の承認が必要）')
+    .addStringOption(o=>o.setName('post-id').setDescription('記事ID').setRequired(true)),
   new SlashCommandBuilder().setName('blog-edit').setDescription('既存記事を編集し、再承認を申請します（管理者専用）')
     .addStringOption(o=>o.setName('post-id').setDescription('記事ID（管理パネルの一覧に表示）').setRequired(true))
     .addStringOption(o=>o.setName('title').setDescription('新しいタイトル').setMaxLength(100).setRequired(true))
