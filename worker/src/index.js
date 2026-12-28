@@ -65,6 +65,8 @@ import {
   processApprovalDeadlinesWorker,
   listBlogImageReferencesWorker,
   recordBlogImageCleanupWorker,
+  previewBlogImageCleanupWorker,
+  executeBlogImageCleanupWorker,
 } from "./database.js";
 
 const MAX_CLOCK_SKEW_SECONDS = 5 * 60;
@@ -417,7 +419,7 @@ async function handleDiscordInteraction(request, env, ctx) {
   }
 
 
-  const recoveryCommands = new Set(["incident-create","incident-update","incident-list","recovery-report","recovery-task-create","recovery-task-assign","recovery-task-list","recovery-task-history","recovery-task-update","recovery-task-complete","recovery-task-test","recovery-task-approve","emergency-stop","emergency-status","recovery-progress","proxy-admin-grant","proxy-admin-list","proxy-admin-revoke","audit-recent","emergency-resume-request","member-list","member-create","member-edit","member-status","blog-unpublish","blog-republish","blog-edit"]);
+  const recoveryCommands = new Set(["incident-create","incident-update","incident-list","recovery-report","recovery-task-create","recovery-task-assign","recovery-task-list","recovery-task-history","recovery-task-update","recovery-task-complete","recovery-task-test","recovery-task-approve","emergency-stop","emergency-status","recovery-progress","proxy-admin-grant","proxy-admin-list","proxy-admin-revoke","audit-recent","emergency-resume-request","member-list","member-create","member-edit","member-status","blog-unpublish","blog-republish","blog-edit","blog-image-cleanup"]);
   if (interaction.type === 2 && recoveryCommands.has(interaction.data?.name)) {
     const user = interaction.member?.user || interaction.user;
     if (!user?.id) return json({type:4,data:{content:"Discordユーザー情報を確認できませんでした。",flags:64}});
@@ -426,7 +428,7 @@ async function handleDiscordInteraction(request, env, ctx) {
     const options=Array.isArray(interaction.data.options)?interaction.data.options:[];
     const value=name=>options.find(option=>option.name===name)?.value;
     const userValue=name=>{const id=value(name);return id?(interaction.data.resolved?.users?.[id]?.id||id):null;};
-    const adminCommands=new Set(["incident-create","incident-update","recovery-report","recovery-task-create","recovery-task-assign","recovery-task-approve","emergency-stop","emergency-status","proxy-admin-grant","proxy-admin-list","proxy-admin-revoke","audit-recent","emergency-resume-request","member-list","member-create","member-edit","member-status","blog-unpublish","blog-republish","blog-edit"]);
+    const adminCommands=new Set(["incident-create","incident-update","recovery-report","recovery-task-create","recovery-task-assign","recovery-task-approve","emergency-stop","emergency-status","proxy-admin-grant","proxy-admin-list","proxy-admin-revoke","audit-recent","emergency-resume-request","member-list","member-create","member-edit","member-status","blog-unpublish","blog-republish","blog-edit","blog-image-cleanup"]);
     if(adminCommands.has(command)&&!isAdministratorInteraction(interaction,env)) return json({type:4,data:{content:"管理者専用機能です。",flags:64}});
     if(command==="recovery-task-approve") return startBlogApprovalOtp(env,interaction,ctx,"admin_recovery_task_approve",{taskId:value("task-id")});
     if(command==="proxy-admin-grant") {
@@ -442,6 +444,7 @@ async function handleDiscordInteraction(request, env, ctx) {
     if(command==="blog-unpublish") return startBlogApprovalOtp(env,interaction,ctx,"admin_blog_unpublish",{postId:value("post-id"),reason:value("reason")});
     if(command==="blog-republish") return startBlogApprovalOtp(env,interaction,ctx,"admin_blog_republish",{postId:value("post-id")});
     if(command==="blog-edit") return startBlogApprovalOtp(env,interaction,ctx,"admin_blog_edit",{postId:value("post-id"),title:value("title"),body:[value("body1"),value("body2"),value("body3")].filter(Boolean).join("\n\n")});
+    if(command==="blog-image-cleanup"&&value("execute")===true) return startBlogApprovalOtp(env,interaction,ctx,"admin_blog_image_cleanup",{minimumAgeDays:7});
 
 
 
@@ -451,7 +454,12 @@ async function handleDiscordInteraction(request, env, ctx) {
         const taskPermissionCommands=new Set(["recovery-task-list","recovery-task-history","recovery-task-update","recovery-task-complete","recovery-task-test"]);
         if(taskPermissionCommands.has(command)&&!isAdministratorInteraction(interaction,env)&&!(await hasRecoveryProxyPermissionWorker(env,user.id,"recovery:tasks"))) throw new Error("管理者または復旧タスク管理の代理権限が必要です。");
 
-        if(command==="member-list"){
+
+        if(command==="blog-image-cleanup"){
+          const scan=await previewBlogImageCleanupWorker(env);
+          const sample=scan.candidates.slice(0,10).map(asset=>asset.publicId+" ("+new Date(asset.createdAt).toLocaleDateString("ja-JP")+")").join("\n");
+          content="🧹 Cloudinary画像クリーンアップ（確認のみ）\n対象年齢: 7日以上\nスキャン: "+scan.scanned+"件\n孤立候補: "+scan.candidates.length+"件\n"+(scan.truncated?"⚠️ 取得上限に達したため、未スキャンの画像があります。\n":"")+(sample?"候補例:\n"+sample+"\n":"")+"\n削除する場合は execute:true を指定してください。OTP確認後、1回につき最大50枚まで削除します。";
+        } else if(command==="member-list"){
           const rows=await listWebsiteMembersWorker(env,value("include-inactive")===true);
           content="👥 公式サイトメンバー一覧（"+rows.length+"件）\n"+(rows.slice(0,15).map((row,i)=>(i+1)+". "+row.icon+" "+row.name+(row.nickname?"（"+row.nickname+"）":"")+" ["+(row.active?"公開":"非公開")+"]\nID: "+row.id).join("\n\n")||"登録メンバーはありません。")+(rows.length>15?"\n\nほか "+(rows.length-15)+" 件":"");
         } else if(command==="emergency-resume-request"){
@@ -725,6 +733,10 @@ async function handleDiscordInteraction(request, env, ctx) {
             } else if (verification.action === "admin_member_status") {
               const member = await setWebsiteMemberActiveWorker(env,{memberId:payload.memberId,active:payload.active,actorId:userId});
               content = "本人確認が完了し、公開状態を"+(member.active?"公開":"非公開")+"に変更しました。\n"+member.name+" ("+member.id+")";
+            } else if (verification.action === "admin_blog_image_cleanup") {
+              const result = await executeBlogImageCleanupWorker(env,userId);
+              await sendAdminLog(env,"BLOG IMAGE CLEANUP: deleted "+result.deleted+", failed "+result.failed+", remaining "+result.remaining+", scanned "+result.scanned).catch(()=>{});
+              content = "本人確認が完了し、7日以上経過した孤立画像の削除を実行しました。\n削除: "+result.deleted+" / 失敗: "+result.failed+" / 残り: "+result.remaining+(result.truncated?"\n⚠️ 一部の画像は次回の実行対象です。":"");
             } else if (verification.action === "admin_blog_unpublish") {
               const post = await unpublishPostWorker(env,{postId:payload.postId,actorId:userId,reason:payload.reason});
               await sendUserDirectMessage(env,post.authorId,"ブログ「"+post.title+"」は管理者により非公開になりました。理由："+payload.reason).catch(()=>{});
