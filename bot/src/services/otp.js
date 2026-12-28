@@ -13,6 +13,7 @@ export async function issueOtpChallenge({ userId, action, payload }) {
   const db = await pool.connect();
   try {
     await db.query('BEGIN');
+    await db.query('SELECT pg_advisory_xact_lock(hashtext($1))', [userId]);
     const count = await db.query(
       'SELECT COUNT(*)::int AS count FROM otp_challenges WHERE discord_user_id=$1 AND created_at>NOW()-interval \'1 hour\'',
       [userId]
