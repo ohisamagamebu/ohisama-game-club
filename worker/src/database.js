@@ -1602,3 +1602,140 @@ export async function processEnhancedMonitoringWorker(env, health) {
     return notices;
   });
 }
+
+const MEMBER_X_HOSTS = new Set(["x.com","www.x.com","twitter.com","www.twitter.com"]);
+const MEMBER_YOUTUBE_HOSTS = new Set(["youtube.com","www.youtube.com","m.youtube.com","youtu.be","www.youtu.be","youtube-nocookie.com","www.youtube-nocookie.com"]);
+
+function cleanMemberText(value,max,field,required=false) {
+  const clean=String(value??"").trim();
+  if(required&&!clean) throw new Error(field+"を入力してください。");
+  if(clean.length>max) throw new Error(field+"は"+max+"文字以内で入力してください。");
+  return clean;
+}
+
+function cleanMemberUrl(value,field,hosts) {
+  const clean=cleanMemberText(value,300,field);
+  if(!clean) return "";
+  let url;
+  try { url=new URL(clean); } catch { throw new Error(field+"はHTTPSのURLで入力してください。"); }
+  if(url.protocol!=="https:"||url.username||url.password||!hosts.has(url.hostname.toLowerCase())) {
+    throw new Error(field+"は許可されたHTTPS URLで入力してください。");
+  }
+  return url.toString();
+}
+
+function normalizeWebsiteMemberFields(fields={}) {
+  return {
+    name:cleanMemberText(fields.name,80,"名前",true),
+    nickname:cleanMemberText(fields.nickname,80,"ニックネーム"),
+    icon:cleanMemberText(fields.icon||"☀️",32,"アイコン"),
+    games:cleanMemberText(fields.games,200,"好きなゲーム"),
+    hobbies:cleanMemberText(fields.hobbies,200,"趣味"),
+    skills:cleanMemberText(fields.skills,200,"得意なこと"),
+    bio:cleanMemberText(fields.bio,1000,"自己紹介"),
+    x_url:cleanMemberUrl(fields.xUrl,"X URL",MEMBER_X_HOSTS),
+    youtube_url:cleanMemberUrl(fields.youtubeUrl,"YouTube URL",MEMBER_YOUTUBE_HOSTS)
+  };
+}
+
+function assertMemberId(value) {
+  if(typeof value!=="string"||!/^member-[a-f0-9]{12}$/i.test(value)) throw new Error("メンバーIDの形式が正しくありません。");
+}
+
+export async function listWebsiteMembersWorker(env, includeInactive=false) {
+  return database(env).sql`
+    SELECT id,name,nickname,icon,games,hobbies,skills,bio,
+      x_url AS x,youtube_url AS youtube,links,display_order,is_active AS active,
+      created_at,updated_at
+    FROM website_members
+    WHERE (${Boolean(includeInactive)}::boolean OR is_active=true)
+    ORDER BY display_order ASC,name ASC
+    LIMIT 200
+  `.collect();
+}
+
+export async function createWebsiteMemberWorker(env, input) {
+  const actorId=String(input?.actorId||"");
+  assertDiscordId(actorId,"操作担当者");
+  const clean=normalizeWebsiteMemberFields(input?.fields||{});
+  const id="member-"+crypto.randomUUID().replaceAll("-","").slice(0,12);
+  const db=database(env);
+  return db.transaction(async tx=>{
+    await assertWorkerWritesEnabled(tx,"メンバー管理");
+    await tx.sql`SELECT pg_advisory_xact_lock(hashtext('website_members_display_order'))`.collect();
+    const rows=await tx.sql`
+      INSERT INTO website_members
+        (id,name,nickname,icon,games,hobbies,skills,bio,x_url,youtube_url,
+         created_by_discord_id,updated_by_discord_id,display_order)
+      VALUES (${id},${clean.name},${clean.nickname},${clean.icon},${clean.games},
+        ${clean.hobbies},${clean.skills},${clean.bio},${clean.x_url},${clean.youtube_url},
+        ${actorId},${actorId},(SELECT COALESCE(MAX(display_order),-1)+1 FROM website_members))
+      RETURNING id,name,nickname,icon,games,hobbies,skills,bio,x_url AS x,
+        youtube_url AS youtube,display_order,is_active AS active
+    `.collect();
+    await tx.sql.exec`
+      INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,after_state,success)
+      VALUES (${actorId},'member.create','website_member',${id},${JSON.stringify(clean)}::jsonb,true)
+    `;
+    return rows[0];
+  });
+}
+
+export async function updateWebsiteMemberWorker(env, input) {
+  const actorId=String(input?.actorId||""), memberId=String(input?.memberId||"");
+  assertDiscordId(actorId,"操作担当者"); assertMemberId(memberId);
+  const db=database(env);
+  return db.transaction(async tx=>{
+    await assertWorkerWritesEnabled(tx,"メンバー管理");
+    const found=await tx.sql`SELECT * FROM website_members WHERE id=${memberId} FOR UPDATE`.collect();
+    const before=found[0];
+    if(!before) throw new Error("メンバーが見つかりません。");
+    const fields=input?.fields||{};
+    const clean=normalizeWebsiteMemberFields({
+      name:fields.name??before.name,nickname:fields.nickname??before.nickname,
+      icon:fields.icon??before.icon,games:fields.games??before.games,
+      hobbies:fields.hobbies??before.hobbies,skills:fields.skills??before.skills,
+      bio:fields.bio??before.bio,xUrl:fields.xUrl??before.x_url,
+      youtubeUrl:fields.youtubeUrl??before.youtube_url
+    });
+    const rows=await tx.sql`
+      UPDATE website_members SET name=${clean.name},nickname=${clean.nickname},icon=${clean.icon},
+        games=${clean.games},hobbies=${clean.hobbies},skills=${clean.skills},bio=${clean.bio},
+        x_url=${clean.x_url},youtube_url=${clean.youtube_url},
+        updated_by_discord_id=${actorId},updated_at=NOW()
+      WHERE id=${memberId}
+      RETURNING id,name,nickname,icon,games,hobbies,skills,bio,x_url AS x,
+        youtube_url AS youtube,display_order,is_active AS active
+    `.collect();
+    await tx.sql.exec`
+      INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,before_state,after_state,success)
+      VALUES (${actorId},'member.update','website_member',${memberId},
+        ${JSON.stringify(before)}::jsonb,${JSON.stringify(clean)}::jsonb,true)
+    `;
+    return rows[0];
+  });
+}
+
+export async function setWebsiteMemberActiveWorker(env, input) {
+  const actorId=String(input?.actorId||""), memberId=String(input?.memberId||"");
+  const active=input?.active;
+  assertDiscordId(actorId,"操作担当者"); assertMemberId(memberId);
+  if(typeof active!=="boolean") throw new Error("公開状態を確認できません。");
+  const db=database(env);
+  return db.transaction(async tx=>{
+    await assertWorkerWritesEnabled(tx,"メンバー管理");
+    const found=await tx.sql`SELECT id,name,is_active FROM website_members WHERE id=${memberId} FOR UPDATE`.collect();
+    const before=found[0];
+    if(!before) throw new Error("メンバーが見つかりません。");
+    const rows=await tx.sql`
+      UPDATE website_members SET is_active=${active},updated_by_discord_id=${actorId},updated_at=NOW()
+      WHERE id=${memberId} RETURNING id,name,is_active AS active
+    `.collect();
+    await tx.sql.exec`
+      INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,before_state,after_state,success)
+      VALUES (${actorId},'member.status','website_member',${memberId},
+        ${JSON.stringify({active:before.is_active})}::jsonb,${JSON.stringify({active})}::jsonb,true)
+    `;
+    return rows[0];
+  });
+}
