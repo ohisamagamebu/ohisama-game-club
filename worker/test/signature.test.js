@@ -273,3 +273,34 @@ test("blog-draft-edit defers and validates text before database access", async (
   const completed = JSON.parse(webhookRequest.options.body);
   assert.match(completed.content, /タイトルは1〜100文字/);
 });
+
+
+test("blog-draft-image-remove defers and validates the requested photo slot", async () => {
+  const pair = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
+  const publicKey = hex(await crypto.subtle.exportKey("raw", pair.publicKey));
+  const request = await signedRequest({
+    type: 2,
+    application_id: "123456789012345678",
+    token: "draft-image-interaction-token",
+    data: { name: "blog-draft-image-remove", options: [
+      { name: "post-id", value: "00000000-0000-4000-8000-000000000001" },
+      { name: "position", value: -1 }
+    ] },
+    member: { user: { id: "123456789012345678", username: "test-user" } }
+  }, pair);
+  const tasks = [];
+  let webhookRequest;
+  const ctx = { waitUntil(promise) { tasks.push(promise); } };
+  const response = await worker.fetch(request, {
+    DISCORD_PUBLIC_KEY: publicKey,
+    DISCORD_API_FETCH: async (url, options) => {
+      webhookRequest = { url, options };
+      return new Response("{}", { status: 200 });
+    }
+  }, ctx);
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).type, 5);
+  await Promise.all(tasks);
+  const completed = JSON.parse(webhookRequest.options.body);
+  assert.match(completed.content, /写真番号は0〜9/);
+});
