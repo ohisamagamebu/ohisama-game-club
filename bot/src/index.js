@@ -219,7 +219,7 @@ async function startEmergencyReleaseOtp(interaction,requestId,decision){
   });
   const user=await client.users.fetch(interaction.user.id);
   try{
-    await user.send('おひさまゲーム部 管理操作の本人確認コードです。\\n\\n確認コード：'+challenge.code+'\\n有効期限：5分\\nこのコードは誰にも共有しないでください。');
+    await user.send('おひさまゲーム部 管理操作の本人確認コードです。\n\n確認コード：'+challenge.code+'\n有効期限：5分\nこのコードは誰にも共有しないでください。');
   }catch{
     await invalidateOtpChallenge(challenge.id,interaction.user.id);
     return interaction.editReply('DMを受信できないため、操作を中断しました。DiscordのDM受信設定を確認してください。');
