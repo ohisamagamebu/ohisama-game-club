@@ -495,6 +495,13 @@ export async function submitDraftForApproval(env, input) {
          '{"status":"draft"}'::jsonb,
          ${JSON.stringify({ status: "pending", scheduledAt })}::jsonb, true)
     `;
+    await tx.sql.exec`
+      INSERT INTO blog_review_notification_outbox (post_id)
+      VALUES (${postId}::uuid)
+      ON CONFLICT (post_id) DO UPDATE
+        SET status = 'pending', attempts = 0, next_attempt_at = NOW(),
+            lease_until = NULL, sent_at = NULL, last_error = NULL, updated_at = NOW()
+    `;
     return { ...updated[0], imageCount: Number(counts[0]?.count || 0) };
   });
 }
@@ -776,6 +783,52 @@ export async function verifyOtpChallenge(env, input) {
   });
 }
 
+
+export async function claimBlogReviewNotifications(env, batchSize = 10) {
+  const safeLimit = Math.max(1, Math.min(25, Number(batchSize) || 10));
+  const db = database(env);
+  return db.transaction(async tx => {
+    return tx.sql`
+      WITH due AS (
+        SELECT id
+        FROM blog_review_notification_outbox
+        WHERE (status = 'pending' AND next_attempt_at <= NOW())
+           OR (status = 'processing' AND lease_until <= NOW())
+        ORDER BY next_attempt_at ASC, created_at ASC
+        LIMIT ${safeLimit}
+        FOR UPDATE SKIP LOCKED
+      )
+      UPDATE blog_review_notification_outbox o
+      SET status = 'processing', lease_until = NOW() + INTERVAL '10 minutes',
+          attempts = o.attempts + 1, updated_at = NOW()
+      FROM due
+      WHERE o.id = due.id
+      RETURNING o.post_id::text AS "postId", o.attempts
+    `.collect();
+  });
+}
+
+export async function completeBlogReviewNotification(env, postId) {
+  const db = database(env);
+  await db.sql`
+    UPDATE blog_review_notification_outbox
+    SET status = 'sent', lease_until = NULL, sent_at = NOW(),
+        last_error = NULL, updated_at = NOW()
+    WHERE post_id = ${postId}::uuid
+  `.run();
+}
+
+export async function retryBlogReviewNotification(env, postId, error) {
+  const safeError = String(error?.message || error || "Notification delivery failed").slice(0, 500);
+  const db = database(env);
+  await db.sql`
+    UPDATE blog_review_notification_outbox
+    SET status = 'pending', lease_until = NULL,
+        next_attempt_at = NOW() + INTERVAL '5 minutes',
+        last_error = ${safeError}, updated_at = NOW()
+    WHERE post_id = ${postId}::uuid AND status <> 'sent'
+  `.run();
+}
 
 export async function publishDueScheduledPosts(env, batchSize = 20) {
   const safeLimit = Math.max(1, Math.min(50, Number(batchSize) || 20));
