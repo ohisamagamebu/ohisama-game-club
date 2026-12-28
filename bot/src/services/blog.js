@@ -96,7 +96,7 @@ async function writeAudit(client, { actorId, action, targetId, beforeState, afte
 function normalizeSchedule(value) {
   if (!value) return null;
   const raw = String(value).trim();
-  if (!/(Z|[+-]\\d{2}:?\\d{2})$/i.test(raw)) throw new Error('予約日時はタイムゾーン付きISO 8601形式で入力してください（例: 2027-01-10T12:00:00+09:00）。');
+  if (!/(Z|[+-]\d{2}:?\d{2})$/i.test(raw)) throw new Error('予約日時はタイムゾーン付きISO 8601形式で入力してください（例: 2027-01-10T12:00:00+09:00）。');
   const date = new Date(raw);
   if (!Number.isFinite(date.getTime()) || date.getTime() < Date.now() + 5 * 60 * 1000) {
     throw new Error('予約日時は現在から5分以上先に設定してください。');
