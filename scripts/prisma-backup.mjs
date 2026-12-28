@@ -31,6 +31,14 @@ async function main() {
     process.stdout.write(JSON.stringify({ encryptedBytes: result.encryptedBytes, sha256: result.checksum }) + "\n");
     return;
   }
+  if (command === "decrypt") {
+    if (!input || !output) throw new Error("Usage: node scripts/prisma-backup.mjs decrypt <encrypted-file> <dump-file>");
+    await decryptBackupFile(input, output, key);
+    const info = await stat(output);
+    if (info.size < 1) throw new Error("Decrypted backup is empty.");
+    process.stdout.write(JSON.stringify({ decrypted: true, dumpBytes: info.size }) + "\\n");
+    return;
+  }
   if (command === "verify") {
     if (!input) throw new Error("Usage: node scripts/prisma-backup.mjs verify <encrypted-file>");
     const workdir = await mkdtemp(join(tmpdir(), "ohisama-backup-verify-"));
@@ -47,7 +55,7 @@ async function main() {
     }
     return;
   }
-  throw new Error("Command must be encrypt or verify.");
+  throw new Error("Command must be encrypt, decrypt, or verify.");
 }
 
 main().catch(error => {
