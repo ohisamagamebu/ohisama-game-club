@@ -95,6 +95,7 @@ async function runEnhancedMonitoring(){
         if(recovered.rowCount){
           await query("INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,after_state,success) VALUES(NULL,'incident.monitoring_recovered','incident',$1,$2::jsonb,true)",[incident.id,JSON.stringify({signal:'discord_bot_ready_again'})]);
           await adminLog('✅ POST-RECOVERY MONITORING: Bot connection restored; the 24-hour monitoring window has restarted. Incident '+incident.id+' / '+incident.summary+'。');
+          continue;
         }
       }
       if(new Date(incident.monitoring_until).getTime()<=Date.now() && botHealthy){
