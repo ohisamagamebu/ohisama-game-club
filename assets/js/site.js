@@ -33,8 +33,39 @@
   Promise.all([
     fetch(url('data/news.json')).then(r => r.json()).catch(() => []),
     fetch(url('data/members.json')).then(r => r.json()).catch(() => []),
-    fetch(url('data/blog.json?v=20261228-2'), { cache: 'no-store' }).then(r => r.json()).catch(() => [])
-  ]).then(([news, members, blogs]) => {
+    fetch(url('data/blog.json?v=20261228-2'), { cache: 'no-store' }).then(r => r.json()).catch(() => []),
+    fetch(url('data/blog-config.json'), { cache: 'no-store' }).then(r => r.json()).catch(() => ({ apiBaseUrl: '' }))
+  ]).then(async ([news, members, staticBlogs, blogConfig]) => {
+    let blogs = staticBlogs;
+    const blogApiBase = String(blogConfig.apiBaseUrl || '').replace(/\/+$/, '');
+    if (blogApiBase) {
+      try {
+        const response = await fetch(blogApiBase + '/api/blogs?limit=50', { cache: 'no-store' });
+        if (!response.ok) throw new Error('Blog API returned ' + response.status);
+        const payload = await response.json();
+        blogs = (payload.items || []).map(post => {
+          const published = new Date(post.publishedAt);
+          return {
+            id: post.id,
+            title: post.title,
+            summary: post.summary || '',
+            author: post.author || 'おひさまゲーム部',
+            authorId: post.authorId || '',
+            official: post.official === true,
+            date: Number.isNaN(published.getTime()) ? '' : published.toISOString().slice(0, 10),
+            time: Number.isNaN(published.getTime()) ? '' : published.toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Tokyo' }),
+            images: Array.isArray(post.images) ? post.images : [],
+            image: post.images?.[0]?.url || '',
+            visual: post.official ? '☀️' : '🎮',
+            authorIcon: post.official ? '☀️' : '🎮',
+            body: []
+          };
+        });
+      } catch (error) {
+        console.warn('[blog] API unavailable; using static archive.', error);
+        blogs = staticBlogs;
+      }
+    }
     news.sort((a,b) => b.date.localeCompare(a.date));
     const partners = []; // スポンサーが決まったらここに追加
     const partnerHTML = partners.length ? partners.map(p => `<a class="partner-logo" href="${esc(p.url || '#')}" target="_blank" rel="noopener">${esc(p.name)}</a>`).join('') : '<span class="partner-empty">パートナー情報は決まり次第掲載します ☀</span>';
@@ -125,9 +156,36 @@
     if(memberList) memberList.innerHTML='<button class="blog-member-chip active" type="button" data-member="all"><span>☀️</span>すべて</button><button class="blog-member-chip" type="button" data-member="official"><span>📣</span>公式</button>'+members.map(m=>`<button class="blog-member-chip" type="button" data-member="${esc(m.id)}"><span>${esc(m.icon || '☀️')}</span>${esc(m.name)}</button>`).join('');
     memberList?.addEventListener('click',e=>{const b=e.target.closest('[data-member]');if(!b)return;const value=b.dataset.member;if(memberFilter)memberFilter.value=value;memberList.querySelectorAll('.blog-member-chip').forEach(x=>x.classList.toggle('active',x===b));renderBlogArchive(value);document.querySelector('.blog-latest-section')?.scrollIntoView({behavior:'smooth',block:'start'});});
     if(page==='blog-detail'){
-      const id=new URLSearchParams(location.search).get('id'), b=blogs.find(x=>x.id===id), el=document.getElementById('blog-article');
-      if(el && b) el.innerHTML=`<article class="article"><div class="article-head"><p class="eyebrow">OFFICIAL BLOG</p><h1>${esc(b.title)}</h1><p>${esc(b.author || 'おひさまゲーム部')} ・ ${dateFmt(b.date)}</p></div><div class="article-art">${b.image ? `<img src="${esc(b.image)}" alt="">` : esc(b.visual || '☀️')}</div><div class="article-body">${(b.body||[]).map(p=>`<p>${esc(p)}</p>`).join('')}</div><a class="btn btn-outline" href="${url('blog/')}">← BLOG一覧へ戻る</a></article>`;
-      else if(el) el.innerHTML='<p class="empty-state">記事が見つかりませんでした。</p><a href="'+url('blog/')+'">BLOG一覧へ</a>';
+      const id=new URLSearchParams(location.search).get('id');
+      const localBlog=blogs.find(x=>x.id===id);
+      const el=document.getElementById('blog-article');
+      const renderBlogArticle=b=>{
+        if(!el) return;
+        if(!b){el.innerHTML='<p class="empty-state">記事が見つかりませんでした。</p><a href="'+url('blog/')+'">BLOG一覧へ</a>';return;}
+        const paragraphs=Array.isArray(b.body)?b.body:String(b.body||'').split(/\n\s*\n/).filter(Boolean);
+        const images=(b.images||[]).map(image=>image.url).filter(Boolean);
+        if(!images.length&&b.image) images.push(b.image);
+        const imageHtml=images.length
+          ? '<div class="article-art"><img src="'+esc(images[0])+'" alt="'+esc(b.title)+'"></div>'+images.slice(1).map(src=>'<div class="article-art article-extra-image"><img src="'+esc(src)+'" alt="'+esc(b.title)+'"></div>').join('')
+          : '<div class="article-art">'+esc(b.visual||'☀️')+'</div>';
+        el.innerHTML='<article class="article"><div class="article-head"><p class="eyebrow">'+(b.official?'OFFICIAL BLOG':'MEMBER BLOG')+'</p><h1>'+esc(b.title)+'</h1><p>'+esc(b.author||'おひさまゲーム部')+' ・ '+dateFmt(b.date)+'</p></div>'+imageHtml+'<div class="article-body">'+paragraphs.map(p=>'<p>'+esc(p)+'</p>').join('')+'</div><a class="btn btn-outline" href="'+url('blog/')+'">← BLOG一覧へ戻る</a></article>';
+      };
+      if(blogApiBase){
+        fetch(blogApiBase+'/api/blogs/'+encodeURIComponent(id),{cache:'no-store'})
+          .then(response=>response.ok?response.json():null)
+          .then(post=>{
+            if(!post){renderBlogArticle(localBlog);return;}
+            const published=new Date(post.publishedAt);
+            renderBlogArticle({
+              ...post,
+              date:Number.isNaN(published.getTime())?'':published.toISOString().slice(0,10),
+              official:post.official===true,
+              images:Array.isArray(post.images)?post.images:[],
+              body:post.body||''
+            });
+          })
+          .catch(()=>renderBlogArticle(localBlog));
+      }else renderBlogArticle(localBlog);
     }
 
     const memberCard = m => `<a class="member-card" href="${memberUrl(m.id)}"><span class="member-avatar">${esc(m.icon || '☀️')}</span><b>${esc(m.name)}</b></a>`;
