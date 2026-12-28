@@ -331,7 +331,7 @@ client.on(Events.InteractionCreate,async i=>{
       if(!isAdmin(i))return i.reply({content:'管理者専用機能です。',ephemeral:true});
       const state=(await query("SELECT value FROM system_settings WHERE key='emergency_stop'")).rows[0]?.value||{enabled:false};
       return i.reply({content:state.enabled
-        ? '🚨 緊急停止中\\n理由：'+String(state.reason||'未記録')+'\\n開始：'+String(state.stoppedAt||'不明')+'\\n復旧進捗：'+String(state.recoveryProgress||'未更新')+'\\n実行者ID：'+String(state.actorId||'不明')
+        ? '🚨 緊急停止中\n理由：'+String(state.reason||'未記録')+'\n開始：'+String(state.stoppedAt||'不明')+'\n復旧進捗：'+String(state.recoveryProgress||'未更新')+'\n実行者ID：'+String(state.actorId||'不明')
         : '☀️ 緊急停止は有効になっていません。',ephemeral:true});
     }
     if(i.isChatInputCommand()&&i.commandName==='emergency-stop'){
@@ -341,7 +341,7 @@ client.on(Events.InteractionCreate,async i=>{
       if(!reason)return i.editReply('停止理由を入力してください。');
       const changed=await activateEmergencyStop(i.user.id,reason);
       if(!changed)return i.editReply('すでに緊急停止中です。/emergency-status で状態を確認できます。');
-      await adminLog('🚨 EMERGENCY STOP by '+i.user.id+'\\nReason: '+reason);
+      await adminLog('🚨 EMERGENCY STOP by '+i.user.id+'\nReason: '+reason);
       return i.editReply('🚨 緊急停止を有効にしました。ブログ投稿・承認・却下は停止し、公開サイトの閲覧APIは継続します。解除は別管理者の承認フローを通すまで実行できません。');
     }
     if(i.isChatInputCommand()&&i.commandName==='emergency-resume-request'){
@@ -409,12 +409,12 @@ client.on(Events.InteractionCreate,async i=>{
           "SELECT title,author_name,id FROM blog_posts WHERE status='pending' ORDER BY created_at LIMIT $1 OFFSET $2",
           [pageSize,current*pageSize]
         );
-        const lines=r.rows.map((p,n)=>(current*pageSize+n+1)+'. '+p.title+' — '+p.author_name+'\\nID: '+p.id);
+        const lines=r.rows.map((p,n)=>(current*pageSize+n+1)+'. '+p.title+' — '+p.author_name+'\nID: '+p.id);
         const row=new ActionRowBuilder().addComponents(
           new ButtonBuilder().setCustomId('panel:pending:'+Math.max(0,current-1)).setLabel('前へ').setStyle(ButtonStyle.Secondary).setDisabled(current===0),
           new ButtonBuilder().setCustomId('panel:pending:'+Math.min(pages-1,current+1)).setLabel('次へ').setStyle(ButtonStyle.Secondary).setDisabled(current>=pages-1)
         );
-        const payload={content:'📥 承認待ち ('+total+'件) — '+(current+1)+'/'+pages+'ページ\\n\\n'+(lines.join('\\n\\n')||'承認待ちはありません。'),components:total>0?[row]:[]};
+        const payload={content:'📥 承認待ち ('+total+'件) — '+(current+1)+'/'+pages+'ページ\n\n'+(lines.join('\n\n')||'承認待ちはありません。'),components:total>0?[row]:[]};
         if(i.customId==='panel:pending')return i.reply({...payload,ephemeral:true});
         return i.update(payload);
       }
