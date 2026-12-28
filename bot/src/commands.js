@@ -17,7 +17,8 @@ export const commands = [
     .addStringOption(o=>o.setName('status').setDescription('状態').setRequired(true).addChoices({name:'対応中',value:'open'},{name:'監視中',value:'monitoring'},{name:'解決済み',value:'resolved'}))
     .addStringOption(o=>o.setName('cause').setDescription('根本原因').setMaxLength(2000).setRequired(true))
     .addStringOption(o=>o.setName('impact').setDescription('影響範囲').setMaxLength(2000).setRequired(true))
-    .addStringOption(o=>o.setName('prevention').setDescription('再発防止策').setMaxLength(2000).setRequired(true)),
+    .addStringOption(o=>o.setName('prevention').setDescription('再発防止策').setMaxLength(2000).setRequired(true))
+    .addStringOption(o=>o.setName('stopped-at').setDescription('停止時刻（ISO 8601・例 2026-12-28T18:00:00+09:00）')),
   new SlashCommandBuilder().setName('incident-list').setDescription('障害・インシデント一覧を表示します')
     .addIntegerOption(o=>o.setName('limit').setDescription('表示件数（1〜15）').setMinValue(1).setMaxValue(15)),
   new SlashCommandBuilder().setName('recovery-report').setDescription('復旧報告書の詳細を表示します（管理者専用）')
