@@ -187,3 +187,12 @@ test("delegated recovery permissions validate scope, duration and identities bef
     delegationId: "invalid", actorId: "123456789012345678"
   }), /代理権限IDの形式/);
 });
+
+
+test("emergency release request requires a valid actor and reason before database access", async () => {
+  const { createEmergencyReleaseRequestWorker, decideEmergencyReleaseWorker } = await import("../src/database.js");
+  await assert.rejects(createEmergencyReleaseRequestWorker({}, "bad-id", "reason"), /Discordユーザーを確認できません/);
+  await assert.rejects(createEmergencyReleaseRequestWorker({}, "123456789012345678", ""), /復旧理由を1〜500文字/);
+  await assert.rejects(decideEmergencyReleaseWorker({}, "invalid", "123456789012345678", "approve"), /解除申請IDの形式/);
+  await assert.rejects(decideEmergencyReleaseWorker({}, "00000000-0000-4000-8000-000000000001", "123456789012345678", "other"), /解除申請の判断が不正/);
+});
