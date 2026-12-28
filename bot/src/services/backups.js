@@ -211,3 +211,85 @@ export async function listBackups(limit = 10) {
   );
   return result.rows;
 }
+
+
+function runCommandWithOutput(command, args, env) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { env, stdio: ['ignore', 'pipe', 'pipe'] });
+    let stdout = '';
+    let stderr = '';
+    let exceeded = false;
+    child.stdout.on('data', chunk => {
+      if (stdout.length < 1500000) stdout += chunk.toString();
+      else exceeded = true;
+    });
+    child.stderr.on('data', chunk => { if (stderr.length < 12000) stderr += chunk.toString(); });
+    child.once('error', reject);
+    child.once('close', code => {
+      if (code !== 0) return reject(new Error(command + ' failed (' + code + '): ' + stderr.slice(0, 3000)));
+      if (exceeded) return reject(new Error('アーカイブ一覧が安全な表示上限を超えました。'));
+      resolve(stdout);
+    });
+  });
+}
+
+export async function previewBackupRestore(backupId, actorId) {
+  const key = encryptionKey();
+  const found = await pool.query(
+    "SELECT id,storage_key,checksum,status,size_bytes,started_at,kind FROM backup_runs WHERE id=$1 AND kind IN ('manual','automatic')",
+    [backupId]
+  );
+  const backup = found.rows[0];
+  if (!backup || backup.status !== 'completed' || !backup.storage_key) {
+    throw new Error('復旧プレビュー可能な完了済みバックアップが見つかりません。');
+  }
+  const workdir = await mkdtemp(join(tmpdir(), 'ohisama-restore-preview-'));
+  const encryptedPath = join(workdir, 'backup.enc');
+  const dumpPath = join(workdir, 'backup.dump');
+  try {
+    const object = await s3.send(new GetObjectCommand({ Bucket: config.s3Bucket, Key: backup.storage_key }));
+    if (!object.Body) throw new Error('ストレージからバックアップ本体を取得できませんでした。');
+    const hash = createHash('sha256');
+    await pipeline(object.Body, hashTransform(hash), createWriteStream(encryptedPath, { mode: 0o600 }));
+    const actualChecksum = hash.digest('hex');
+    if (actualChecksum !== backup.checksum) throw new Error('チェックサムが一致しません。復旧に使用しないでください。');
+
+    const handle = await open(encryptedPath, 'r');
+    const headerBuffer = Buffer.alloc(200);
+    const { bytesRead } = await handle.read(headerBuffer, 0, headerBuffer.length, 0);
+    await handle.close();
+    const newline = headerBuffer.subarray(0, bytesRead).indexOf(10);
+    if (newline < 0 || newline > 150) throw new Error('バックアップヘッダーが不正です。');
+    const header = headerBuffer.subarray(0, newline).toString('utf8').split(':');
+    if (header.length !== 3 || header[0] !== MAGIC || !/^[a-f0-9]{24}$/.test(header[1]) || !/^[a-f0-9]{32}$/.test(header[2])) {
+      throw new Error('バックアップ形式またはヘッダーが不正です。');
+    }
+    const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(header[1], 'hex'));
+    decipher.setAuthTag(Buffer.from(header[2], 'hex'));
+    await pipeline(createReadStream(encryptedPath, { start: newline + 1 }), decipher, createWriteStream(dumpPath, { mode: 0o600 }));
+    const listing = await runCommandWithOutput('pg_restore', ['--list', dumpPath], databaseEnvironment());
+    const entries = listing.split('\n').filter(line => line.trim() && !line.startsWith(';'));
+    const preview = entries.slice(0, 12).map(line => line.trim().slice(0, 180));
+    await pool.query(
+      "INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,after_state,success) VALUES($1,'backup.restore_preview','backup_run',$2,$3::jsonb,true)",
+      [actorId, backupId, JSON.stringify({ checksum: actualChecksum, archiveEntries: entries.length, actualRestore: false })]
+    );
+    return {
+      id: backup.id,
+      kind: backup.kind,
+      startedAt: backup.started_at,
+      sizeBytes: Number(backup.size_bytes),
+      checksum: actualChecksum,
+      archiveEntries: entries.length,
+      preview
+    };
+  } catch (error) {
+    await pool.query(
+      "INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,after_state,success,detail) VALUES($1,'backup.restore_preview','backup_run',$2,$3::jsonb,false,$4)",
+      [actorId, backupId, JSON.stringify({ actualRestore: false }), String(error.message || error).slice(0,1000)]
+    ).catch(() => {});
+    throw error;
+  } finally {
+    await rm(workdir, { recursive: true, force: true }).catch(() => {});
+  }
+}
