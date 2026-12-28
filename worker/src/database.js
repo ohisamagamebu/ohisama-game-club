@@ -158,7 +158,7 @@ export async function saveBlogDraft(env, input) {
   const title = String(input?.title || "").trim();
   const body = String(input?.body || "").trim();
   const attachments = input?.attachments ?? [];
-  if (!/^\\d{5,25}$/.test(actorId)) throw new Error("INVALID_DISCORD_USER_ID");
+  if (!/^\d{5,25}$/.test(actorId)) throw new Error("INVALID_DISCORD_USER_ID");
   if (!authorName) throw new Error("投稿者名を確認できませんでした。");
   if (!title || title.length > 100) throw new Error("タイトルは1〜100文字で入力してください。");
   if (!body || body.length > 10000) throw new Error("本文は1〜10,000文字で入力してください。");
