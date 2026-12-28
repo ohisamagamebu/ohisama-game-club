@@ -24,6 +24,12 @@ export async function createRecoveryTask({ title, description, severity = 'norma
       [cleanTitle, cleanDescription, severity, JSON.stringify(assigneeId ? [assigneeId] : []), SEVERITY_DAYS[severity], actorId, incidentId || null]
     );
     const task = result.rows[0];
+    if (assigneeId) {
+      await db.query(
+        "INSERT INTO recovery_task_assignment_history(task_id,previous_assignees,new_assignees,actor_discord_id,event_type) VALUES($1,'[]'::jsonb,$2::jsonb,$3,'created')",
+        [task.id, JSON.stringify([assigneeId]), actorId]
+      );
+    }
     await db.query(
       "INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,after_state,success) VALUES($1,'recovery.task_create','development_task',$2,$3::jsonb,true)",
       [actorId, task.id, JSON.stringify({ title: task.title, severity, assigneeId: assigneeId || null, incidentId: incidentId || null, dueAt: task.due_at })]
@@ -46,9 +52,18 @@ export async function assignRecoveryTask({ taskId, assigneeId, actorId }) {
     const task = found.rows[0];
     if (!task || ['awaiting_test','verified','approved'].includes(task.status)) throw new Error('担当変更可能な復旧タスクが見つかりません。');
     const beforeAssignees = Array.isArray(task.assignees) ? task.assignees : [];
+    const nextAssignees = [assigneeId];
+    if (beforeAssignees.length === 1 && beforeAssignees[0] === assigneeId) {
+      await db.query('COMMIT');
+      return task;
+    }
     const result = await db.query(
       'UPDATE development_tasks SET assignees=jsonb_build_array($2::text),updated_at=NOW() WHERE id=$1 RETURNING *',
       [taskId, assigneeId]
+    );
+    await db.query(
+      "INSERT INTO recovery_task_assignment_history(task_id,previous_assignees,new_assignees,actor_discord_id,event_type) VALUES($1,$2::jsonb,$3::jsonb,$4,'assignment')",
+      [taskId, JSON.stringify(beforeAssignees), JSON.stringify(nextAssignees), actorId]
     );
     await db.query(
       "INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,before_state,after_state,success) VALUES($1,'recovery.task_assign','development_task',$2,$3::jsonb,$4::jsonb,true)",
@@ -60,6 +75,18 @@ export async function assignRecoveryTask({ taskId, assigneeId, actorId }) {
     await db.query('ROLLBACK').catch(() => {});
     throw error;
   } finally { db.release(); }
+}
+
+export async function listRecoveryTaskAssignments(taskId, limit = 20) {
+  if (!taskId) throw new Error('タスクIDを指定してください。');
+  const safe = Math.max(1, Math.min(50, Number(limit) || 20));
+  const task = await pool.query('SELECT id,title FROM development_tasks WHERE id=$1', [taskId]);
+  if (!task.rows[0]) throw new Error('復旧タスクが見つかりません。');
+  const result = await pool.query(
+    'SELECT id,previous_assignees,new_assignees,actor_discord_id,event_type,created_at FROM recovery_task_assignment_history WHERE task_id=$1 ORDER BY created_at DESC,id DESC LIMIT $2',
+    [taskId, safe]
+  );
+  return { task: task.rows[0], history: result.rows };
 }
 
 export async function listRecoveryTasks(limit = 10) {
