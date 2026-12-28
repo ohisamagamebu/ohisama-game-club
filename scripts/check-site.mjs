@@ -9,7 +9,10 @@ const checks = [
   ['blog archive page increment', js.includes('blogArchivePage+=1')],
   ['blog search input', html.includes('id="blog-search"')],
   ['blog search event handler', js.includes("blogSearchInput?.addEventListener('input'")],
-  ['blog search filtering', js.includes('blogSearchQuery.toLocaleLowerCase')]
+  ['blog search filtering', js.includes('blogSearchQuery.toLocaleLowerCase')],
+  ['blog API pagination state', js.includes('blogApiHasMore = items.length === 50')],
+  ['blog API offset loading', js.includes("'/api/blogs?limit=50&offset='+blogs.length")],
+  ['blog archive load-more async handler', js.includes("addEventListener('click',async()=>")]
 ];
 
 for (const [name, passed] of checks) {
