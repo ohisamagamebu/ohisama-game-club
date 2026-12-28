@@ -399,9 +399,24 @@ client.on(Events.InteractionCreate,async i=>{
     }
     if(i.isButton()&&i.customId.startsWith('panel:')){
       if(!isAdmin(i.member))return i.reply({content:'管理者専用機能です。',ephemeral:true});
-      if(i.customId==='panel:pending'){
-        const r=await query("SELECT title,author_name,id FROM blog_posts WHERE status='pending' ORDER BY created_at LIMIT 20");
-        return i.reply({content:r.rows.map(p=>'• '+p.title+' — '+p.author_name+' ('+p.id+')').join('\n')||'承認待ちはありません。',ephemeral:true});
+      if(i.customId==='panel:pending'||i.customId.startsWith('panel:pending:')){
+        const page=Math.max(0,Number(i.customId.split(':')[2]||0)||0);
+        const pageSize=10;
+        const total=Number((await query("SELECT COUNT(*)::int AS count FROM blog_posts WHERE status='pending'")).rows[0].count);
+        const pages=Math.max(1,Math.ceil(total/pageSize));
+        const current=Math.min(page,pages-1);
+        const r=await query(
+          "SELECT title,author_name,id FROM blog_posts WHERE status='pending' ORDER BY created_at LIMIT $1 OFFSET $2",
+          [pageSize,current*pageSize]
+        );
+        const lines=r.rows.map((p,n)=>(current*pageSize+n+1)+'. '+p.title+' — '+p.author_name+'\\nID: '+p.id);
+        const row=new ActionRowBuilder().addComponents(
+          new ButtonBuilder().setCustomId('panel:pending:'+Math.max(0,current-1)).setLabel('前へ').setStyle(ButtonStyle.Secondary).setDisabled(current===0),
+          new ButtonBuilder().setCustomId('panel:pending:'+Math.min(pages-1,current+1)).setLabel('次へ').setStyle(ButtonStyle.Secondary).setDisabled(current>=pages-1)
+        );
+        const payload={content:'📥 承認待ち ('+total+'件) — '+(current+1)+'/'+pages+'ページ\\n\\n'+(lines.join('\\n\\n')||'承認待ちはありません。'),components:total>0?[row]:[]};
+        if(i.customId==='panel:pending')return i.reply({...payload,ephemeral:true});
+        return i.update(payload);
       }
       if(i.customId==='panel:health'){
         const db=await healthCheck().then(()=>'接続中').catch(()=>'切断');
