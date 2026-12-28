@@ -34,7 +34,7 @@ async function verifyDiscordRequest(request, rawBody, publicKeyHex) {
   const publicKey = fromHex(publicKeyHex);
   const signature = fromHexSignature(request.headers.get("X-Signature-Ed25519"));
   const timestamp = request.headers.get("X-Signature-Timestamp");
-  if (!publicKey || !signature || !timestamp || !/^\\d{1,16}$/.test(timestamp)) return false;
+  if (!publicKey || !signature || !timestamp || !/^\d{1,16}$/.test(timestamp)) return false;
 
   const timestampSeconds = Number(timestamp);
   if (!Number.isSafeInteger(timestampSeconds) ||
@@ -75,7 +75,7 @@ async function handleDiscordInteraction(request, env) {
 
 function parsePageInteger(value, fallback) {
   if (value === null) return fallback;
-  if (!/^\\d+$/.test(value)) return null;
+  if (!/^\d+$/.test(value)) return null;
   const parsed = Number(value);
   return Number.isSafeInteger(parsed) ? parsed : null;
 }
@@ -148,7 +148,7 @@ export default {
       }
     }
 
-    const blogMatch = url.pathname.match(/^\\/api\\/blogs\\/([^/]+)$/);
+    const blogMatch = url.pathname.match(/^\/api\/blogs\/([^/]+)$/);
     if (blogMatch && request.method === "GET") {
       let identifier;
       try { identifier = decodeURIComponent(blogMatch[1]); } catch { return json({ error: "記事IDが不正です。" }, 400, cors); }
