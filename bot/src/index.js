@@ -398,9 +398,9 @@ client.on(Events.InteractionCreate,async i=>{
       await i.deferReply({ephemeral:true});
       const postId=i.options.getString('post-id',true).trim();
       const title=i.options.getString('title',true).trim();
-      const body=['body1','body2','body3'].map(k=>i.options.getString(k)).filter(Boolean).join('\\n\\n');
+      const body=['body1','body2','body3'].map(k=>i.options.getString(k)).filter(Boolean).join('\n\n');
       const draft=await updateDraft({postId,actorId:i.user.id,title,body});
-      return i.editReply('下書きを更新しました。写真はそのまま保持されています。\\nタイトル：'+draft.title+'\\n下書きID：'+draft.id);
+      return i.editReply('下書きを更新しました。写真はそのまま保持されています。\nタイトル：'+draft.title+'\n下書きID：'+draft.id);
     }
     if(i.isChatInputCommand()&&i.commandName==='blog-my-drafts'){
       const drafts=await listMyDrafts(i.user.id,20,0);
