@@ -11,6 +11,11 @@ const localS3Http = parsedS3PublicBaseUrl.protocol === 'http:' && ['localhost','
 if ((parsedS3PublicBaseUrl.protocol !== 'https:' && !localS3Http) || parsedS3PublicBaseUrl.username || parsedS3PublicBaseUrl.password || parsedS3PublicBaseUrl.search || parsedS3PublicBaseUrl.hash) {
   throw new Error('S3_PUBLIC_BASE_URL must use HTTPS without credentials, query, or fragment (HTTP is allowed only for localhost tests).');
 }
+const trustProxyHopsRaw = process.env.TRUST_PROXY_HOPS || '0';
+if (!/^\\d+$/.test(trustProxyHopsRaw) || Number(trustProxyHopsRaw) > 5) {
+  throw new Error('TRUST_PROXY_HOPS must be an integer from 0 to 5.');
+}
+const trustProxyHops = Number(trustProxyHopsRaw);
 const publicSiteHealthUrl = process.env.PUBLIC_SITE_HEALTH_URL || '';
 if (publicSiteHealthUrl) {
   let parsed;
