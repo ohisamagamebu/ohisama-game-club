@@ -306,8 +306,9 @@ async function updateRecoveryProgress(actorId,progress){
 
 async function panelReply(interaction){
   const r=await query("SELECT COUNT(*) FILTER(WHERE status='pending')::int AS pending,COUNT(*) FILTER(WHERE status='published')::int AS published FROM blog_posts");
-  const embed=new EmbedBuilder().setColor(0xffc247).setTitle('☀️ おひさまゲーム部 管理パネル').setDescription('Discord内の管理メニュー')
-    .addFields({name:'承認待ち',value:String(r.rows[0].pending),inline:true},{name:'公開中',value:String(r.rows[0].published),inline:true},{name:'Bot',value:client.isReady()?'ONLINE':'OFFLINE',inline:true});
+  const stop=(await query("SELECT value FROM system_settings WHERE key='emergency_stop'")).rows[0]?.value||{enabled:false};
+  const embed=new EmbedBuilder().setColor(stop.enabled?0xd64545:0xffc247).setTitle('☀️ おひさまゲーム部 管理パネル').setDescription('Discord内の管理メニュー')
+    .addFields({name:'承認待ち',value:String(r.rows[0].pending),inline:true},{name:'公開中',value:String(r.rows[0].published),inline:true},{name:'Bot',value:client.isReady()?'ONLINE':'OFFLINE',inline:true},{name:'システム',value:stop.enabled?'🚨 緊急停止中':'正常稼働',inline:true});
   const row=new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId('panel:refresh').setLabel('更新').setStyle(ButtonStyle.Primary),
     new ButtonBuilder().setCustomId('panel:pending').setLabel('承認待ち一覧').setStyle(ButtonStyle.Secondary),
