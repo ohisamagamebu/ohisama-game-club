@@ -860,11 +860,7 @@ client.on(Events.InteractionCreate,async i=>{
         modal.addComponents(new ActionRowBuilder().addComponents(reason));return i.showModal(modal);
       }
       if(action==='approve'){
-        await i.deferUpdate();const post=await approvePost(postId,i.user.id);
-        await i.message.edit({content:post.status==='scheduled'?'承認済み・予約投稿に登録しました':'承認・公開済み',embeds:i.message.embeds,components:[]});
-        const author=await client.users.fetch(post.author_discord_id).catch(()=>null);
-        await author?.send(post.status==='scheduled'?'ブログ「'+post.title+'」が承認され、'+new Date(post.scheduled_at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})+' に公開予約されました！':'ブログ「'+post.title+'」が承認され、公開されました！').catch(()=>{});
-        await adminLog((post.status==='scheduled'?'BLOG SCHEDULED: ':'BLOG APPROVED: ')+post.id+' by '+i.user.id);
+        return startAdminActionOtp(i,'blog_approve',{postId,channelId:i.channelId,messageId:i.message.id});
       }
     }
     if(i.isModalSubmit()&&i.customId.startsWith('otp:submit:')){
@@ -929,11 +925,7 @@ client.on(Events.InteractionCreate,async i=>{
     if(i.isModalSubmit()&&i.customId.startsWith('blog:reject-reason:')){
       if(!isAdmin(i.member))return i.reply({content:'管理者専用機能です。',ephemeral:true});
       const id=i.customId.split(':').at(-1),reason=i.fields.getTextInputValue('reason').trim();
-      const post=await rejectPost(id,i.user.id,reason);
-      const author=await client.users.fetch(post.author_discord_id).catch(()=>null);
-      await author?.send('ブログ「'+post.title+'」は却下されました。理由：'+reason).catch(()=>{});
-      await adminLog('BLOG REJECTED: '+post.id+' by '+i.user.id);
-      return i.reply({content:'却下しました。投稿者へDMで通知しました。',ephemeral:true});
+      return startAdminActionOtp(i,'blog_reject',{postId:id,reason,channelId:i.channelId,messageId:i.message?.id||null});
     }
   }catch(e){
     console.error('[interaction]',e);
