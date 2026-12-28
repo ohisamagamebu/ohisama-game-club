@@ -706,6 +706,8 @@ async function handleDiscordInteraction(request, env, ctx) {
               content = "本人確認が完了し、公開状態を"+(member.active?"公開":"非公開")+"に変更しました。\n"+member.name+" ("+member.id+")";
             } else if (verification.action === "admin_blog_unpublish") {
               const post = await unpublishPostWorker(env,{postId:payload.postId,actorId:userId,reason:payload.reason});
+              await sendUserDirectMessage(env,post.authorId,"ブログ「"+post.title+"」は管理者により非公開になりました。理由："+payload.reason).catch(()=>{});
+              await sendAdminLog(env,"BLOG UNPUBLISHED: "+post.id+" by "+userId+" / "+payload.reason).catch(()=>{});
               content = "本人確認が完了し、ブログを非公開にしました。\n"+post.title;
             } else if (verification.action === "admin_blog_republish") {
               const post = await requestRepublishPostWorker(env,{postId:payload.postId,actorId:userId});
@@ -713,6 +715,8 @@ async function handleDiscordInteraction(request, env, ctx) {
               if(review) {
                 try { await sendBlogReviewMessage(env,review); await completeBlogReviewNotification(env,post.id); } catch {}
               }
+              await sendUserDirectMessage(env,post.authorId,"ブログ「"+post.title+"」の再公開申請が行われました。別の管理者による再承認後に公開されます。").catch(()=>{});
+              await sendAdminLog(env,"BLOG REPUBLISH REQUESTED: "+post.id+" by "+userId).catch(()=>{});
               content = "本人確認が完了し、再公開審査を申請しました。\n"+post.title+" / 写真 "+post.imageCount+"枚";
             } else if (verification.action === "admin_blog_edit") {
               const post = await editPostForReapprovalWorker(env,{postId:payload.postId,actorId:userId,title:payload.title,body:payload.body});
@@ -720,6 +724,8 @@ async function handleDiscordInteraction(request, env, ctx) {
               if(review) {
                 try { await sendBlogReviewMessage(env,review); await completeBlogReviewNotification(env,post.id); } catch {}
               }
+              await sendUserDirectMessage(env,post.authorId,"ブログ「"+post.title+"」が編集され、再承認待ちになりました。").catch(()=>{});
+              await sendAdminLog(env,"BLOG EDITED FOR REAPPROVAL: "+post.id+" by "+userId).catch(()=>{});
               content = "本人確認が完了し、記事を編集して再承認へ申請しました。\n"+post.title+" / 写真 "+post.imageCount+"枚";
             } else if (verification.action === "admin_emergency_release_approve" || verification.action === "admin_emergency_release_reject") {
               const result = await decideEmergencyReleaseWorker(env,payload.requestId,userId,payload.decision);
