@@ -11,6 +11,7 @@ GitHub Pages の `main` / `/(root)` に、このフォルダの中身をアッ�
 - `sponsor/` : SPONSOR
 - `contact/` : CONTACT
 - `data/news.json` : ニュースデータ
+- `data/blog-config.json` : DiscordブログAPI接続先
 - `data/members.json` : メンバーデータ
 - `assets/css/style.css` : 共通デザイン
 - `assets/js/site.js` : 共通表示・スライダー・一覧処理
@@ -34,3 +35,7 @@ GitHub Pages の `main` / `/(root)` に、このフォルダの中身をアッ�
 - このサイトはGitHub Pages用の静的サイトです。フォーム送信機能はなく、お問い合わせは公式XのDMへ誘導します。
 - ニュース・メンバーの初期データは既存サイトの掲載内容と仮枠です。公開前に必ず最新情報へ更新してください。
 - 公開先URL: https://ohisamagamebu.github.io/ohisama-game-club/
+
+
+## Discordブログとの連携
+`data/blog-config.json` の `apiBaseUrl` に、Bot/APIをHTTPSで公開したURL（例: `https://blog-api.example.com`）を設定すると、HOMEとBLOG一覧・記事詳細が承認済みブログAPIから記事を取得します。空欄の場合は従来の `data/blog.json` を表示するため、APIの準備中も既存サイトを表示できます。API側の `PUBLIC_SITE_ORIGIN` にはGitHub Pagesのオリジン `https://ohisamagamebu.github.io` を設定してください。
