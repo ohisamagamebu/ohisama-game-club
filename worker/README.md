@@ -4,28 +4,39 @@ This directory is the isolated migration target. The existing Gateway-based
 Discord bot under `bot/` remains intact until feature parity and integration
 tests pass.
 
-## Current scaffold
+## Implemented in this branch
 
 - Discord HTTP interaction endpoint at `POST /discord/interactions`.
 - Ed25519 request signature verification using WebCrypto.
 - Five-minute timestamp freshness check to reduce replay risk.
 - Discord PING/PONG endpoint validation.
-- Configuration-presence health endpoint.
+- Prisma Postgres serverless driver integration via `@prisma/ppg` (HTTP/WebSocket; no TCP pool in the Worker).
+- Read-only public API routes:
+  - `GET /api/members` — active website members.
+  - `GET /api/blogs?limit=10&offset=0` — published blog list.
+  - `GET /api/blogs/:identifier` — published blog detail by slug or UUID.
+- `GET /health` performs a database connectivity check when required secrets exist.
 - Cron trigger scaffold for scheduled jobs.
+- Unit tests for Discord signatures, replay-window rejection, health configuration, and public API pagination validation.
 
-Slash commands, component actions, database-backed API routes, scheduled
-publishing, backups, recovery workflows, and object storage are **not yet
-ported**. The endpoint deliberately returns an ephemeral migration notice
-instead of pretending an operation succeeded.
+The public API routes query the existing PostgreSQL schema. The SQL migrations
+under `bot/migrations/` still need to be applied to the Prisma Postgres
+instance before these routes can return data.
+
+Discord slash commands, button/modal workflows, write operations, scheduled
+publishing, view analytics, backups, recovery workflows, and R2 object storage
+are **not yet ported**. The interaction endpoint deliberately returns an
+ephemeral migration notice instead of pretending an operation succeeded.
 
 ## Secrets
 
 Set these only with Wrangler secrets; never commit them:
 
 - `DISCORD_PUBLIC_KEY`: Discord application's public key.
-- `DATABASE_URL`: Prisma Postgres connection string (server-side secret).
+- `DATABASE_URL`: Prisma Postgres **direct** connection string
+  (`db.prisma.io` host) for the `@prisma/ppg` serverless driver.
 
-The Discord Bot Token will be added only if a migrated feature needs outbound
+The Discord Bot Token will be added only when a migrated feature needs outbound
 Discord REST calls. The public key is not a Bot Token.
 
 ## Local checks
