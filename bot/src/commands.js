@@ -12,6 +12,9 @@ export const commands = [
     .addStringOption(o=>o.setName('severity').setDescription('重要度').setRequired(true).addChoices({name:'緊急（24時間）',value:'urgent'},{name:'重要（3日）',value:'important'},{name:'通常（7日）',value:'normal'},{name:'軽微（30日）',value:'minor'}))
     .addUserOption(o=>o.setName('assignee').setDescription('担当者（任意）'))
     .addStringOption(o=>o.setName('description').setDescription('作業内容').setMaxLength(2000)),
+  new SlashCommandBuilder().setName('recovery-task-assign').setDescription('復旧タスクの担当者を割り当てます（管理者専用）')
+    .addStringOption(o=>o.setName('task-id').setDescription('タスクID').setRequired(true))
+    .addUserOption(o=>o.setName('assignee').setDescription('担当者').setRequired(true)),
   new SlashCommandBuilder().setName('recovery-task-list').setDescription('復旧タスク一覧を表示します')
     .addIntegerOption(o=>o.setName('limit').setDescription('表示件数（1〜15）').setMinValue(1).setMaxValue(15)),
   new SlashCommandBuilder().setName('recovery-task-update').setDescription('担当タスクの進捗・状態を更新します')
@@ -34,9 +37,9 @@ export const commands = [
 
   new SlashCommandBuilder().setName('audit-recent').setDescription('直近の操作監査ログを確認します（管理者専用）')
     .addIntegerOption(o=>o.setName('limit').setDescription('表示件数（1〜20）').setMinValue(1).setMaxValue(20)),
-  new SlashCommandBuilder().setName('proxy-admin-grant').setDescription('復旧進捗更新だけを行える期限付き代理権限を付与します')
+  new SlashCommandBuilder().setName('proxy-admin-grant').setDescription('範囲を選択して期限付き復旧代理権限を付与します')
     .addUserOption(o=>o.setName('member').setDescription('代理管理者').setRequired(true))
-    .addIntegerOption(o=>o.setName('hours').setDescription('有効期間（1〜720時間）').setMinValue(1).setMaxValue(720).setRequired(true)),
+    .addIntegerOption(o=>o.setName('hours').setDescription('有効期間（1〜720時間）').setMinValue(1).setMaxValue(720).setRequired(true))
     .addStringOption(o=>o.setName('scope').setDescription('委任する復旧権限').setRequired(true).addChoices({name:'進捗更新のみ',value:'progress'},{name:'復旧タスク管理',value:'tasks'},{name:'両方',value:'both'})),
   new SlashCommandBuilder().setName('proxy-admin-list').setDescription('代理管理者と権限の状態を確認します'),
   new SlashCommandBuilder().setName('proxy-admin-revoke').setDescription('代理管理者の権限を即時失効させます')
