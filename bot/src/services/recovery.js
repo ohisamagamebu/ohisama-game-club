@@ -57,7 +57,7 @@ export async function updateRecoveryTask({ taskId, actorId, status, progress }) 
     if (!assigned) throw new Error('タスク担当者のみ進捗を更新できます。');
     if (['awaiting_test','verified','approved'].includes(task.status)) throw new Error('完了報告後のタスクは進捗変更できません。');
     const result = await db.query(
-      'UPDATE development_tasks SET status=$2,progress_note=CASE WHEN $3::text IS NULL OR $3::text=\'\' THEN description ELSE LEFT($3,2000) END,updated_at=NOW() WHERE id=$1 RETURNING *',
+      'UPDATE development_tasks SET status=$2,progress_note=CASE WHEN $3::text IS NULL OR $3::text=\'\' THEN progress_note ELSE LEFT($3,2000) END,updated_at=NOW() WHERE id=$1 RETURNING *',
       [taskId, status, String(progress || '').trim()]
     );
     await db.query(
@@ -144,7 +144,7 @@ export async function approveRecoveryTask({ taskId, actorId }) {
     await db.query(
       `INSERT INTO recovery_reports(task_id,incident_id,title,severity,summary,completion_report,test_result,created_by_discord_id,completed_by_discord_id,tested_by_discord_id,approved_by_discord_id,root_cause,impact,stopped_at,recovered_at,prevention,recovery_work)
        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
-      [taskId, updated.incident_id || null, updated.title, updated.severity, updated.description || '', updated.completion_report || '', updated.test_result || '', updated.created_by_discord_id, updated.completed_by_discord_id, updated.tested_by_discord_id, actorId, updated.root_cause || null, updated.impact || null, updated.stopped_at || null, updated.recovered_at || null, updated.prevention || null, updated.completion_report || '']
+      [taskId, task.incident_id || null, updated.title, updated.severity, updated.description || '', updated.completion_report || '', updated.test_result || '', updated.created_by_discord_id, updated.completed_by_discord_id, updated.tested_by_discord_id, actorId, task.root_cause || null, task.impact || null, task.stopped_at || null, task.recovered_at || null, task.prevention || null, updated.completion_report || '']
     );
     await db.query(
       "INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,after_state,success) VALUES($1,'recovery.task_approve','development_task',$2,$3::jsonb,true)",
@@ -284,7 +284,7 @@ export async function getRecoveryReport(reportId) {
   const result = await pool.query(
     `SELECT r.*,i.summary AS incident_summary,i.status AS incident_status,t.title AS task_title
      FROM recovery_reports r LEFT JOIN incidents i ON i.id=r.incident_id
-     JOIN development_tasks t ON t.id=r.task_id WHERE r.id=$1 OR r.task_id::text=$1 LIMIT 1`,
+     JOIN development_tasks t ON t.id=r.task_id WHERE r.id::text=$1 OR r.task_id::text=$1 LIMIT 1`,
     [reportId]
   );
   if (!result.rows[0]) throw new Error('復旧報告書が見つかりません。');
