@@ -26,18 +26,18 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
-    minio:
-      image: minio/minio:latest
-      env:
-        MINIO_ROOT_USER: ci-minio-access
-        MINIO_ROOT_PASSWORD: ci-minio-secret
-      ports:
-        - 9000:9000
-      options: >-
-        --health-cmd "curl -f http://localhost:9000/minio/health/live || exit 1"
-        --health-interval 5s
-        --health-timeout 5s
-        --health-retries 20
+      minio:
+        image: minio/minio:latest
+        env:
+          MINIO_ROOT_USER: ci-minio-access
+          MINIO_ROOT_PASSWORD: ci-minio-secret
+        ports:
+          - 9000:9000
+        options: >-
+          --health-cmd "curl -f http://localhost:9000/minio/health/live || exit 1"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
     defaults:
       run:
         working-directory: bot
