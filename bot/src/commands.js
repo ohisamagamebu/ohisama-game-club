@@ -98,6 +98,8 @@ export const commands = [
   new SlashCommandBuilder().setName('member-status').setDescription('メンバーの公開・非公開を切り替えます（管理者専用）')
     .addStringOption(o=>o.setName('member-id').setDescription('メンバーID').setRequired(true))
     .addBooleanOption(o=>o.setName('active').setDescription('公開する場合はON').setRequired(true)),
+  new SlashCommandBuilder().setName('blog-image-cleanup').setDescription('未参照の古いブログ画像を確認・整理します（管理者専用）')
+    .addBooleanOption(o=>o.setName('execute').setDescription('trueで削除を実行（OTP必須）。falseは確認のみ').setRequired(true)),
   new SlashCommandBuilder().setName('blog-stats').setDescription('公開ブログの閲覧数ランキングを確認します（管理者専用）')
     .addIntegerOption(o=>o.setName('limit').setDescription('表示件数（1〜20）').setMinValue(1).setMaxValue(20)),
   new SlashCommandBuilder().setName('blog-unpublish').setDescription('公開中・予約中の記事を非公開にします（管理者専用）')
