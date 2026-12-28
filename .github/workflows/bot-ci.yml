@@ -54,6 +54,8 @@ jobs:
           cache-dependency-path: bot/package.json
       - run: npm install
       - run: npm run check
+      - name: Validate deployment documentation and environment variable coverage
+        run: node ../scripts/check-deployment-docs.mjs
       - run: npm test
       - name: Build production Docker image
         run: docker build -t ohisama-discord-blog-bot:ci .
