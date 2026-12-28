@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { DeleteObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { DeleteObjectCommand, DeleteObjectsCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { config } from '../config.js';
 import { pool } from '../db.js';
 
@@ -612,5 +612,71 @@ export async function editPostForReapproval({ postId, actorId, title, body }) {
     throw error;
   } finally {
     client.release();
+  }
+}
+
+
+export async function cleanupOrphanedBlogImages({ actorId, execute = false, minimumAgeHours = 24 } = {}) {
+  if (execute && !actorId) throw new Error('削除実行者を確認できません。');
+  const ageHours = Math.max(24, Math.min(24 * 30, Number(minimumAgeHours) || 24));
+  const cutoff = Date.now() - ageHours * 60 * 60 * 1000;
+  const db = execute ? await pool.connect() : null;
+  try {
+    if (db) {
+      await db.query('BEGIN');
+      await assertWritesEnabled(db);
+    }
+    const references = await (db || pool).query('SELECT object_key FROM blog_images');
+    const referenced = new Set(references.rows.map(row => row.object_key));
+    const objects = [];
+    let continuationToken;
+    do {
+      const page = await s3.send(new ListObjectsV2Command({
+        Bucket: config.s3Bucket,
+        Prefix: 'posts/',
+        MaxKeys: 1000,
+        ...(continuationToken ? { ContinuationToken: continuationToken } : {})
+      }));
+      objects.push(...(page.Contents || []));
+      continuationToken = page.IsTruncated ? page.NextContinuationToken : undefined;
+    } while (continuationToken);
+
+    const candidates = objects.filter(object =>
+      object.Key &&
+      !referenced.has(object.Key) &&
+      object.LastModified &&
+      new Date(object.LastModified).getTime() < cutoff
+    );
+    let deletedCount = 0;
+    if (execute) {
+      for (let index = 0; index < candidates.length; index += 1000) {
+        const batch = candidates.slice(index, index + 1000);
+        const result = await s3.send(new DeleteObjectsCommand({
+          Bucket: config.s3Bucket,
+          Delete: { Objects: batch.map(object => ({ Key: object.Key })), Quiet: true }
+        }));
+        if (result.Errors?.length) {
+          throw new Error('一部の画像を削除できませんでした。失敗件数：' + result.Errors.length);
+        }
+        deletedCount += batch.length;
+      }
+      await db.query(
+        "INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,after_state,success,detail) VALUES($1,'blog.images_cleanup','storage','blog-images',$2::jsonb,true,'24時間以上経過した未参照画像の削除')",
+        [actorId, JSON.stringify({ scanned: objects.length, orphaned: candidates.length, deleted: deletedCount, minimumAgeHours: ageHours })]
+      );
+      await db.query('COMMIT');
+    }
+    return {
+      scanned: objects.length,
+      orphanCount: candidates.length,
+      deletedCount,
+      minimumAgeHours: ageHours,
+      sampleKeys: candidates.slice(0, 10).map(object => object.Key)
+    };
+  } catch (error) {
+    if (db) await db.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    db?.release();
   }
 }
