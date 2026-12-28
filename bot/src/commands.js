@@ -6,6 +6,28 @@ export const commands = [
   new SlashCommandBuilder().setName('recovery-progress').setDescription('緊急停止中の復旧進捗を更新します')
     .addStringOption(o=>o.setName('progress').setDescription('現在の復旧状況・次の対応').setMaxLength(1000).setRequired(true)),
 
+
+  new SlashCommandBuilder().setName('recovery-task-create').setDescription('復旧タスクを作成します（管理者専用）')
+    .addStringOption(o=>o.setName('title').setDescription('タスク名').setMaxLength(120).setRequired(true))
+    .addStringOption(o=>o.setName('severity').setDescription('重要度').setRequired(true).addChoices({name:'緊急（24時間）',value:'urgent'},{name:'重要（3日）',value:'important'},{name:'通常（7日）',value:'normal'},{name:'軽微（30日）',value:'minor'}))
+    .addUserOption(o=>o.setName('assignee').setDescription('担当者（任意）'))
+    .addStringOption(o=>o.setName('description').setDescription('作業内容').setMaxLength(2000)),
+  new SlashCommandBuilder().setName('recovery-task-list').setDescription('復旧タスク一覧を表示します')
+    .addIntegerOption(o=>o.setName('limit').setDescription('表示件数（1〜15）').setMinValue(1).setMaxValue(15)),
+  new SlashCommandBuilder().setName('recovery-task-update').setDescription('担当タスクの進捗・状態を更新します')
+    .addStringOption(o=>o.setName('task-id').setDescription('タスクID').setRequired(true))
+    .addStringOption(o=>o.setName('status').setDescription('状態').setRequired(true).addChoices({name:'未着手',value:'not_started'},{name:'作業中',value:'in_progress'},{name:'保留',value:'blocked'}))
+    .addStringOption(o=>o.setName('progress').setDescription('進捗メモ').setMaxLength(2000)),
+  new SlashCommandBuilder().setName('recovery-task-complete').setDescription('担当タスクの完了報告を提出します')
+    .addStringOption(o=>o.setName('task-id').setDescription('タスクID').setRequired(true))
+    .addStringOption(o=>o.setName('report').setDescription('実施内容・結果').setMaxLength(3000).setRequired(true)),
+  new SlashCommandBuilder().setName('recovery-task-test').setDescription('別担当者として復旧タスクを再テストします')
+    .addStringOption(o=>o.setName('task-id').setDescription('タスクID').setRequired(true))
+    .addBooleanOption(o=>o.setName('passed').setDescription('テストに合格した').setRequired(true))
+    .addStringOption(o=>o.setName('result').setDescription('テスト手順・結果').setMaxLength(2000).setRequired(true)),
+  new SlashCommandBuilder().setName('recovery-task-approve').setDescription('テスト合格済みタスクを最終承認し報告書を作成します')
+    .addStringOption(o=>o.setName('task-id').setDescription('タスクID').setRequired(true)),
+
   new SlashCommandBuilder().setName('emergency-resume-request').setDescription('緊急停止の解除を申請します（別管理者の承認が必要）')
     .addStringOption(o=>o.setName('reason').setDescription('復旧理由・安全確認内容').setMaxLength(500).setRequired(true))
     .addBooleanOption(o=>o.setName('safety-confirmed').setDescription('復旧テストと安全確認が完了した').setRequired(true)),
@@ -15,6 +37,7 @@ export const commands = [
   new SlashCommandBuilder().setName('proxy-admin-grant').setDescription('復旧進捗更新だけを行える期限付き代理権限を付与します')
     .addUserOption(o=>o.setName('member').setDescription('代理管理者').setRequired(true))
     .addIntegerOption(o=>o.setName('hours').setDescription('有効期間（1〜720時間）').setMinValue(1).setMaxValue(720).setRequired(true)),
+    .addStringOption(o=>o.setName('scope').setDescription('委任する復旧権限').setRequired(true).addChoices({name:'進捗更新のみ',value:'progress'},{name:'復旧タスク管理',value:'tasks'},{name:'両方',value:'both'})),
   new SlashCommandBuilder().setName('proxy-admin-list').setDescription('代理管理者と権限の状態を確認します'),
   new SlashCommandBuilder().setName('proxy-admin-revoke').setDescription('代理管理者の権限を即時失効させます')
     .addStringOption(o=>o.setName('delegation-id').setDescription('代理権限ID（一覧に表示）').setRequired(true)),
