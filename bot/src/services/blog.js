@@ -288,6 +288,56 @@ export async function addDraftImage({ postId, actorId, attachment }) {
   }
 }
 
+export async function replaceDraftImage({ postId, actorId, position, attachment }) {
+  const slot = Number(position);
+  if (!Number.isInteger(slot) || slot < 0 || slot > 9) throw new Error('写真番号は0〜9で指定してください。');
+  const client = await pool.connect();
+  let uploaded = null;
+  let previous = null;
+  let committed = false;
+  try {
+    await client.query('BEGIN');
+    await assertWritesEnabled(client);
+    const draft = await client.query(
+      "SELECT id FROM blog_posts WHERE id=$1 AND author_discord_id=$2 AND status='draft' FOR UPDATE",
+      [postId, actorId]
+    );
+    if (!draft.rows[0]) throw new Error('自分の下書きが見つかりません。');
+    const found = await client.query(
+      'SELECT object_key FROM blog_images WHERE post_id=$1 AND position=$2 FOR UPDATE',
+      [postId, slot]
+    );
+    previous = found.rows[0];
+    if (!previous) throw new Error('指定した番号の写真が見つかりません。');
+    uploaded = await uploadImage(attachment, postId, slot);
+    await client.query(
+      'UPDATE blog_images SET object_key=$3,public_url=$4,content_type=$5,byte_size=$6,created_at=NOW() WHERE post_id=$1 AND position=$2',
+      [postId, slot, uploaded.key, uploaded.url, uploaded.contentType, uploaded.size]
+    );
+    await client.query('UPDATE blog_posts SET updated_at=NOW() WHERE id=$1', [postId]);
+    await writeAudit(client, {
+      actorId, action: 'blog.draft_image_replace', targetId: postId,
+      beforeState: { position: slot }, afterState: { position: slot, replaced: true }
+    });
+    await client.query('COMMIT');
+    committed = true;
+  } catch (error) {
+    if (!committed) {
+      const rolledBack = await client.query('ROLLBACK').then(() => true).catch(() => false);
+      if (rolledBack && uploaded) {
+        await s3.send(new DeleteObjectCommand({ Bucket: config.s3Bucket, Key: uploaded.key })).catch(() => {});
+      }
+    }
+    throw error;
+  } finally {
+    client.release();
+  }
+  await s3.send(new DeleteObjectCommand({ Bucket: config.s3Bucket, Key: previous.object_key })).catch(error => {
+    console.error('[draft image replacement cleanup]', error);
+  });
+  return { position: slot };
+}
+
 export async function removeDraftImage({ postId, actorId, position }) {
   const slot = Number(position);
   if (!Number.isInteger(slot) || slot < 0 || slot > 9) throw new Error('写真番号は0〜9で指定してください。');
