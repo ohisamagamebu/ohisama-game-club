@@ -100,3 +100,22 @@ test("oversized Discord interaction payload is rejected before signature work", 
   }), { DISCORD_PUBLIC_KEY: "0".repeat(64) });
   assert.equal(response.status, 413);
 });
+
+
+test("daily blog view endpoint rejects malformed visitor tokens", async () => {
+  const response = await worker.fetch(new Request("https://worker.example/api/blogs/example-post/view", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ visitorToken: "not-a-uuid" })
+  }), {});
+  assert.equal(response.status, 400);
+});
+
+test("daily blog view endpoint rejects malformed JSON", async () => {
+  const response = await worker.fetch(new Request("https://worker.example/api/blogs/example-post/view", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: "{"
+  }), {});
+  assert.equal(response.status, 400);
+});
