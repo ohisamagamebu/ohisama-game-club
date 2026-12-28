@@ -74,7 +74,7 @@ async function runEnhancedMonitoring(){
     const botHealthy=client.isReady();
     if(!databaseHealthy){console.error('[post-recovery monitoring] database health check failed');return;}
     for(const incident of active.rows){
-      if(new Date(incident.monitoring_until).getTime()<=Date.now()){
+      if(new Date(incident.monitoring_until).getTime()<=Date.now() && botHealthy){
         const done=await query("UPDATE incidents SET status='resolved',resolved_at=COALESCE(resolved_at,NOW()),updated_at=NOW() WHERE id=$1 AND status='monitoring' RETURNING id",[incident.id]);
         if(done.rowCount){
           await query("INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,after_state,success) VALUES(NULL,'incident.monitoring_complete','incident',$1,$2::jsonb,true)",[incident.id,JSON.stringify({monitoringHours:24})]);
@@ -90,6 +90,15 @@ async function runEnhancedMonitoring(){
         if(alert.rowCount){
           await query("INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,after_state,success) VALUES(NULL,'incident.monitoring_anomaly','incident',$1,$2::jsonb,true)",[incident.id,JSON.stringify({signal:'discord_bot_not_ready',alertCount:alert.rows[0].monitoring_alert_count})]);
           await adminLog('⚠️ POST-RECOVERY MONITORING ALERT: Bot is not ready. Incident '+incident.id+' / '+incident.summary+'。30分間隔で通知します。');
+        }
+      }else{
+        const recovered=await query(
+          "UPDATE incidents SET monitoring_last_alert_at=NULL,monitoring_alert_count=0,updated_at=NOW() WHERE id=$1 AND monitoring_alert_count>0 RETURNING id",
+          [incident.id]
+        );
+        if(recovered.rowCount){
+          await query("INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,after_state,success) VALUES(NULL,'incident.monitoring_recovered','incident',$1,$2::jsonb,true)",[incident.id,JSON.stringify({signal:'discord_bot_ready_again'})]);
+          await adminLog('✅ POST-RECOVERY MONITORING: Bot connection restored. Incident '+incident.id+' / '+incident.summary+'。');
         }
       }
     }
