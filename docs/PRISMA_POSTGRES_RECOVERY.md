@@ -53,11 +53,31 @@ records or switch an application connection string. Never point the live Worker
 at the recovered database until the recovered data and schema have been checked.
 
 For incidents older than the Free plan's PITR window, use a retained encrypted
-GitHub Actions artifact. Decrypt and inspect it in a trusted, isolated
-PostgreSQL 17 environment. Restore into a new, empty recovery database first;
-do not run a destructive restore against the active production database.
-Reconcile external image objects separately: a PostgreSQL dump contains image
-metadata and URLs, not the image bytes held by Cloudinary.
+GitHub Actions artifact. Download the .enc file and its .sha256 companion
+to a trusted, isolated PostgreSQL 17 environment. First run:
+
+```sh
+sha256sum --check database.dump.enc.sha256
+node scripts/prisma-backup.mjs verify database.dump.enc
+node scripts/prisma-backup.mjs decrypt database.dump.enc database.dump
+```
+
+The checksum sidecar must match the downloaded encrypted archive. The verify
+command authenticates the AES-GCM tag and asks PostgreSQL 17 to parse the
+archive. The decrypt command refuses to overwrite an existing output file and
+writes plaintext with owner-only permissions.
+
+Restore into a new, empty recovery database using PostgreSQL 17:
+
+```sh
+pg_restore --no-owner --no-acl --dbname="$RECOVERY_DATABASE_URL" database.dump
+```
+
+Do not run a destructive restore against the active production database. After
+validating the recovered schema and application records, securely remove the
+temporary plaintext dump. Reconcile external image objects separately: a
+PostgreSQL dump contains image metadata and URLs, not the image bytes held by
+Cloudinary.
 
 ## Limits and honest guarantees
 
