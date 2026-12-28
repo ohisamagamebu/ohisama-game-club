@@ -77,6 +77,15 @@ async function uploadImage(file, postId, position) {
   };
 }
 
+async function assertWritesEnabled(client) {
+  const result = await client.query(
+    "SELECT value FROM system_settings WHERE key='emergency_stop' FOR SHARE"
+  );
+  if (result.rows[0]?.value?.enabled === true) {
+    throw new Error('現在システムは緊急停止中です。ブログの投稿・承認・却下は停止されています。');
+  }
+}
+
 async function writeAudit(client, { actorId, action, targetId, beforeState, afterState }) {
   await client.query(
     'INSERT INTO audit_logs (actor_discord_id,action,target_type,target_id,before_state,after_state,success) VALUES ($1,$2,$3,$4,$5::jsonb,$6::jsonb,true)',
@@ -98,6 +107,7 @@ export async function submitPost(input) {
   let committed = false;
   try {
     await client.query('BEGIN');
+    await assertWritesEnabled(client);
     await client.query(
       "INSERT INTO blog_posts (id,slug,author_discord_id,author_name,title,body_markdown,status,is_official) VALUES ($1,$1,$2,$3,$4,$5,'pending',$6)",
       [id, input.actorId, input.authorName, title, body, input.isOfficial === true]
@@ -137,6 +147,7 @@ async function transitionPendingPost({ postId, actorId, action, reason }) {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
+    await assertWritesEnabled(client);
     const isReject = action === 'reject';
     const sql = isReject
       ? "UPDATE blog_posts SET status='rejected',rejection_reason=$3,updated_at=NOW() WHERE id=$1 AND status='pending' AND author_discord_id<>$2 RETURNING *"
