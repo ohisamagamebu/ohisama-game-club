@@ -1375,3 +1375,103 @@ export async function listRecentAuditWorker(env, limit=10) {
     FROM audit_logs ORDER BY created_at DESC LIMIT ${safe}
   `.collect();
 }
+
+export async function createEmergencyReleaseRequestWorker(env, actorId, reason) {
+  assertDiscordId(String(actorId||""));
+  const clean=String(reason||"").trim();
+  if(!clean||clean.length>500) throw new Error("復旧理由を1〜500文字で入力してください。");
+  const db=database(env);
+  return db.transaction(async tx=>{
+    await tx.sql`DELETE FROM otp_challenges WHERE created_at<NOW()-INTERVAL '24 hours'`;
+    const stop=await tx.sql`SELECT value FROM system_settings WHERE key='emergency_stop' FOR UPDATE`.collect();
+    if(stop[0]?.value?.enabled!==true) throw new Error("緊急停止は有効になっていません。");
+    const existing=await tx.sql`
+      SELECT * FROM approval_requests
+      WHERE target_type='emergency_stop_release' AND target_id='emergency_stop'
+        AND status='pending' AND expires_at>NOW()
+      ORDER BY created_at DESC LIMIT 1
+    `.collect();
+    if(existing[0]) return {created:false,request:existing[0]};
+    const rows=await tx.sql`
+      INSERT INTO approval_requests
+        (target_type,target_id,requested_by_discord_id,required_approvals,status,expires_at,request_details)
+      VALUES ('emergency_stop_release','emergency_stop',${actorId},1,'pending',
+        NOW()+INTERVAL '24 hours',${JSON.stringify({reason:clean,safetyConfirmed:true})}::jsonb)
+      RETURNING *
+    `.collect();
+    await tx.sql.exec`
+      INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,after_state,success,detail)
+      VALUES (${actorId},'system.emergency_resume_requested','approval_request',${rows[0].id},
+        ${JSON.stringify({status:'pending',expiresAt:rows[0].expires_at,safetyConfirmed:true})}::jsonb,true,${clean})
+    `;
+    return {created:true,request:rows[0]};
+  });
+}
+
+export async function decideEmergencyReleaseWorker(env, requestId, actorId, decision) {
+  assertDiscordId(String(actorId||""));
+  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(requestId||""))) throw new Error("解除申請IDの形式が正しくありません。");
+  if(!["approve","reject"].includes(decision)) throw new Error("解除申請の判断が不正です。");
+  const db=database(env);
+  return db.transaction(async tx=>{
+    const found=await tx.sql`SELECT * FROM approval_requests WHERE id=${requestId}::uuid AND target_type='emergency_stop_release' FOR UPDATE`.collect();
+    const request=found[0];
+    if(!request) throw new Error("解除申請が見つかりません。");
+    if(request.status!=="pending") throw new Error("この解除申請はすでに処理済みです。");
+    if(request.requested_by_discord_id===actorId) throw new Error("申請者本人は自分の解除申請を承認・却下できません。");
+    if(new Date(request.expires_at).getTime()<=Date.now()) {
+      await tx.sql.exec`UPDATE approval_requests SET status='expired',completed_at=NOW() WHERE id=${requestId}::uuid`;
+      await tx.sql.exec`
+        INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,after_state,success)
+        VALUES (${actorId},'system.emergency_resume_expired','approval_request',${requestId},'{"status":"expired"}'::jsonb,true)
+      `;
+      return {status:"expired"};
+    }
+    if(request.request_details?.safetyConfirmed!==true) throw new Error("安全確認が記録されていないため解除できません。");
+    const priorVote=await tx.sql`SELECT id FROM approval_votes WHERE request_id=${requestId}::uuid AND approver_discord_id=${actorId}`.collect();
+    if(priorVote[0]) throw new Error("この管理者はすでに解除申請へ投票しています。");
+    await tx.sql.exec`
+      INSERT INTO approval_votes(request_id,approver_discord_id,decision,reason)
+      VALUES (${requestId}::uuid,${actorId},${decision},CASE WHEN ${decision}='reject' THEN '管理者による却下' ELSE NULL END)
+    `;
+    if(decision==="reject") {
+      await tx.sql.exec`UPDATE approval_requests SET status='rejected',completed_at=NOW() WHERE id=${requestId}::uuid`;
+      await tx.sql.exec`
+        INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,after_state,success)
+        VALUES (${actorId},'system.emergency_resume_rejected','approval_request',${requestId},'{"status":"rejected"}'::jsonb,true)
+      `;
+      return {status:"rejected"};
+    }
+    const votes=await tx.sql`SELECT COUNT(*)::int AS count FROM approval_votes WHERE request_id=${requestId}::uuid AND decision='approve'`.collect();
+    if(Number(votes[0]?.count||0)<Number(request.required_approvals)) return {status:"pending"};
+    const stop=await tx.sql`SELECT value FROM system_settings WHERE key='emergency_stop' FOR UPDATE`.collect();
+    if(stop[0]?.value?.enabled!==true) throw new Error("緊急停止状態が変わっているため解除を中止しました。");
+    const previous=stop[0].value;
+    const monitoringUntil=new Date(Date.now()+24*60*60*1000).toISOString();
+    const released={...previous,enabled:false,releasedAt:new Date().toISOString(),releasedBy:actorId,monitoringUntil};
+    await tx.sql.exec`
+      UPDATE system_settings SET value=${JSON.stringify(released)}::jsonb,
+        updated_by_discord_id=${actorId},updated_at=NOW()
+      WHERE key='emergency_stop'
+    `;
+    if(previous.incidentId) {
+      await tx.sql.exec`
+        UPDATE incidents SET status='monitoring',recovered_at=COALESCE(recovered_at,NOW()),
+          monitoring_until=${monitoringUntil}::timestamptz,monitoring_last_alert_at=NULL,
+          monitoring_alert_count=0,monitoring_last_check_at=NOW(),updated_at=NOW()
+        WHERE id=${previous.incidentId}::uuid AND status IN ('open','monitoring')
+      `;
+    }
+    await tx.sql.exec`UPDATE approval_requests SET status='approved',completed_at=NOW() WHERE id=${requestId}::uuid`;
+    await tx.sql.exec`
+      INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,before_state,after_state,success)
+      VALUES (${actorId},'system.emergency_resume','system','emergency_stop',
+        ${JSON.stringify(previous)}::jsonb,${JSON.stringify(released)}::jsonb,true)
+    `;
+    await tx.sql.exec`
+      INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,after_state,success)
+      VALUES (${actorId},'approval.approved','approval_request',${requestId},'{"status":"approved"}'::jsonb,true)
+    `;
+    return {status:"approved",reason:request.request_details?.reason||""};
+  });
+}
