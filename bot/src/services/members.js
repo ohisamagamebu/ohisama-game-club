@@ -49,8 +49,8 @@ export async function createWebsiteMember({ fields, actorId }) {
   try {
     await db.query('BEGIN');
     const result = await db.query(
-      `INSERT INTO website_members(id,name,nickname,icon,games,hobbies,skills,bio,x_url,youtube_url,created_by_discord_id,updated_by_discord_id)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11) RETURNING *`,
+      `INSERT INTO website_members(id,name,nickname,icon,games,hobbies,skills,bio,x_url,youtube_url,created_by_discord_id,updated_by_discord_id,display_order)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11,(SELECT COALESCE(MAX(display_order),-1)+1 FROM website_members)) RETURNING *`,
       [id,clean.name,clean.nickname,clean.icon,clean.games,clean.hobbies,clean.skills,clean.bio,clean.x_url,clean.youtube_url,actorId]
     );
     await db.query(
