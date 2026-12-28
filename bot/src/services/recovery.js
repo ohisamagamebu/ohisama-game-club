@@ -310,7 +310,9 @@ export async function updateIncident({ incidentId, actorId, status, rootCause, i
     );
     await db.query(
       "INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,before_state,after_state,success) VALUES($1,'incident.update','incident',$2,$3::jsonb,$4::jsonb,true)",
-      [actorId, incidentId, JSON.stringify({ status: before.status }), JSON.stringify({ status, ...fields })]
+      [actorId, incidentId,
+        JSON.stringify({ status: before.status, rootCause: before.root_cause, impact: before.impact, prevention: before.prevention, stoppedAt: before.stopped_at, recoveredAt: before.recovered_at }),
+        JSON.stringify({ status, ...fields, stoppedAt: result.rows[0].stopped_at, recoveredAt: result.rows[0].recovered_at })]
     );
     await db.query('COMMIT');
     return result.rows[0];
