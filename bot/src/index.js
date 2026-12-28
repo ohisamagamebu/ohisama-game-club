@@ -80,7 +80,7 @@ async function runEnhancedMonitoring(){
       const lastCheckAt=incident.monitoring_last_check_at?new Date(incident.monitoring_last_check_at).getTime():0;
       if(!lastCheckAt || Date.now()-lastCheckAt>15*60*1000){
         const extended=await query(
-          "UPDATE incidents SET monitoring_until=NOW()+INTERVAL '24 hours',monitoring_last_check_at=NOW(),updated_at=NOW() WHERE id=$1 AND status='monitoring' RETURNING monitoring_until",
+          "UPDATE incidents SET monitoring_until=NOW()+INTERVAL '24 hours',monitoring_last_check_at=NOW(),updated_at=NOW() WHERE id=$1 AND status='monitoring' AND (monitoring_last_check_at IS NULL OR monitoring_last_check_at<NOW()-INTERVAL '15 minutes') RETURNING monitoring_until",
           [incident.id]
         );
         if(extended.rowCount){
