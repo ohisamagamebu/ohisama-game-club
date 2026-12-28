@@ -76,6 +76,8 @@ Discordで投稿を受け付け、管理者の承認後に公開するBot/APIで
 - GET /health
 - GET /api/blogs?limit=10&offset=0
 - GET /api/blogs/:slug-or-id（スラッグまたは記事IDで詳細取得）
+- GET /api/members（公開中メンバー一覧）
+- POST /api/blogs/:identifier/view（匿名の日次セッション閲覧記録）
 
 公開APIは公開済み・公開日時到達済みの記事だけを返します。承認待ち・下書き・非公開記事は返しません。
 
@@ -83,9 +85,10 @@ Discordで投稿を受け付け、管理者の承認後に公開するBot/APIで
 - Bot Token、DB接続文字列、ストレージキー、`OTP_PEPPER`、`BACKUP_ENCRYPTION_KEY` はホスティング環境のSecretにだけ保存します。
 - BotはまだDiscordサーバーに招待・接続していません。サーバーへの導入や権限変更は管理者自身の明示的な操作が必要です。
 - 画像URLの生成はSupabase Storage S3 endpoint形式を想定した初期実装です。採用ストレージに合わせて最終確認してください。
-- 画像アップロードはDBトランザクション外のオブジェクト保存を伴うため、本番前に孤立ファイルの清掃ジョブを追加します。
+- 画像アップロードはDBトランザクション外のオブジェクト保存を伴います。`/blog-image-cleanup execute:false` で候補を確認し、実削除はOTP確認後に24時間以上経過した未参照オブジェクトだけを対象に実行します。
 - 手動・自動バックアップは `pg_dump` カスタム形式をAES-256-GCMで暗号化してS3互換ストレージへ保存します。`BACKUP_ENCRYPTION_KEY` が未設定なら作成・検証を拒否します。
 - 自動バックアップは毎日03:00（Asia/Tokyo）に実行し、30日経過したバックアップ本体を削除します。履歴メタデータはDBに残します。
+- `PUBLIC_SITE_HEALTH_URL` にHTTPSのサイト/APIヘルスエンドポイントを設定すると、再開後監視で外部サイトも確認し、連続2回失敗時に通知します。単独の外部異常で自動緊急停止は行いません。
 - `/backup-verify` はSHA-256、GCM認証タグ、`pg_restore --list` によるアーカイブ読み取りを確認します。CIではPostgreSQL 16の同一メジャーバージョンのクライアントを使い、実際のAES-256-GCM暗号化・復号を通したpg_dumpアーカイブを別の隔離DBへ復元します。また、Motoを使ったS3互換ストレージのアップロード・ダウンロード試験と、障害・復旧フローのDB結合テストも実施します。`/backup-restore-preview` は同じ整合性確認に加えてアーカイブ項目を表示します。どちらもDBへの復元は行わず、隔離DBへの実復元テストとは異なります。
 
 
