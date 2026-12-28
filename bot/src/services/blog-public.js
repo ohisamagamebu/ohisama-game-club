@@ -37,7 +37,7 @@ export async function getPublishedBlogPost(identifier) {
 export async function recordPublishedBlogView(identifier, visitorToken) {
   const value = String(identifier || '').trim();
   const token = String(visitorToken || '').trim();
-  if (!value || value.length > 200) return { counted: false };
+  if (!value || value.length > 200) return { found: false, counted: false };
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(token)) {
     throw new Error('閲覧セッションIDの形式が正しくありません。');
   }
@@ -45,7 +45,7 @@ export async function recordPublishedBlogView(identifier, visitorToken) {
     "SELECT id FROM blog_posts WHERE (slug=$1 OR id::text=$1) AND status='published' AND published_at<=NOW() LIMIT 1",
     [value]
   );
-  if (!post.rows[0]) return { counted: false };
+  if (!post.rows[0]) return { found: false, counted: false };
   const visitorHash = createHmac('sha256', config.otpPepper).update(token).digest('hex');
   const result = await query(
     `WITH inserted AS (
@@ -59,7 +59,7 @@ export async function recordPublishedBlogView(identifier, visitorToken) {
      RETURNING p.view_count`,
     [post.rows[0].id, visitorHash]
   );
-  return { counted: result.rowCount === 1, viewCount: result.rows[0]?.view_count ?? null };
+  return { found: true, counted: result.rowCount === 1, viewCount: result.rows[0]?.view_count ?? null };
 }
 
 export async function listPublishedBlogStats(limit = 10) {
