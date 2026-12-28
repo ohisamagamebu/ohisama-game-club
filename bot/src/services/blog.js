@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { DeleteObjectCommand, DeleteObjectsCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { config } from '../config.js';
 import { pool } from '../db.js';
+import { buildPublicObjectUrl } from './storage-url.js';
 
 const s3 = new S3Client({
   endpoint: config.s3Endpoint,
@@ -67,10 +68,9 @@ async function uploadImage(file, postId, position) {
     Bucket: config.s3Bucket, Key: key, Body: body, ContentType: file.contentType,
     CacheControl: 'public, max-age=31536000, immutable'
   }));
-  const publicBase = config.s3Endpoint.replace(/\/storage\/v1\/s3\/?$/, '').replace(/\/$/, '');
   return {
     key,
-    url: publicBase + '/storage/v1/object/public/' + config.s3Bucket + '/' + key,
+    url: buildPublicObjectUrl(config.s3PublicBaseUrl, key),
     contentType: file.contentType,
     size: body.length,
     position
