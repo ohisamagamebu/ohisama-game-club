@@ -18,6 +18,7 @@ tests pass.
   - `POST /api/blogs/:identifier/view` — anonymous daily per-session view counting, using an HMAC-SHA256 visitor hash and the existing daily uniqueness constraint.
 - Discord slash commands:
   - `/blog-draft` — save a private draft with up to 10 validated Discord image attachments.
+  - `/blog-draft-edit` — update the caller's draft text without changing its images.
   - `/blog-my-drafts` — privately list the caller's drafts.
   - `/blog-stats` — privately show the published blog view ranking; requires Discord Administrator permission or a configured admin role.
 - Deferred interaction responses for database-backed commands, followed by an interaction-webhook edit.
