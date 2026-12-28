@@ -303,7 +303,9 @@ export async function updateIncident({ incidentId, actorId, status, rootCause, i
     if (status === 'resolved' && before.status === 'monitoring' && before.monitoring_until && new Date(before.monitoring_until).getTime() > Date.now()) throw new Error('24時間の強化監視期間中は手動で解決済みにできません。監視完了後に自動で解決済みになります。');
     const result = await db.query(
       `UPDATE incidents SET status=$2,root_cause=$3,impact=$4,prevention=$5,stopped_at=COALESCE($7::timestamptz,stopped_at),
-       recovered_at=CASE WHEN $2='resolved' THEN COALESCE(recovered_at,NOW()) ELSE NULL END,
+       recovered_at=CASE WHEN $2 IN ('monitoring','resolved') THEN COALESCE(recovered_at,NOW()) ELSE NULL END,
+       monitoring_until=CASE WHEN $2='monitoring' AND status<>'monitoring' THEN NOW()+INTERVAL '24 hours' ELSE monitoring_until END,
+       monitoring_last_check_at=CASE WHEN $2='monitoring' AND status<>'monitoring' THEN NOW() ELSE monitoring_last_check_at END,
        resolved_at=CASE WHEN $2='resolved' THEN COALESCE(resolved_at,NOW()) ELSE NULL END,
        updated_at=NOW(),details=COALESCE(details,'{}'::jsonb)||$6::jsonb WHERE id=$1 RETURNING *`,
       [incidentId, status, fields.rootCause, fields.impact, fields.prevention, JSON.stringify(fields), parsedStoppedAt]
