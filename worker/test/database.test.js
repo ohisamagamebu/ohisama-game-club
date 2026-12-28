@@ -45,3 +45,41 @@ test("draft editing validates title before database access", async () => {
     /タイトルは1〜100文字/
   );
 });
+
+
+test("draft image add requires an attachment before database access", async () => {
+  const { addDraftImage } = await import("../src/database.js");
+  await assert.rejects(
+    addDraftImage({}, {
+      actorId: "123456789012345678",
+      postId: "00000000-0000-4000-8000-000000000001",
+      attachment: null
+    }),
+    /追加する写真/
+  );
+});
+
+test("draft image replace validates the slot before database access", async () => {
+  const { replaceDraftImage } = await import("../src/database.js");
+  await assert.rejects(
+    replaceDraftImage({}, {
+      actorId: "123456789012345678",
+      postId: "00000000-0000-4000-8000-000000000001",
+      position: 10,
+      attachment: { url: "https://cdn.discordapp.com/x", content_type: "image/png", size: 8 }
+    }),
+    /写真番号は0〜9/
+  );
+});
+
+test("draft image remove validates the slot before database access", async () => {
+  const { removeDraftImage } = await import("../src/database.js");
+  await assert.rejects(
+    removeDraftImage({}, {
+      actorId: "123456789012345678",
+      postId: "00000000-0000-4000-8000-000000000001",
+      position: -1
+    }),
+    /写真番号は0〜9/
+  );
+});
