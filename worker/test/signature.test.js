@@ -208,3 +208,36 @@ test("blog-stats defers administrator requests and completes privately", async (
   assert.ok(webhookRequest.url.includes("/webhooks/123456789012345678/stats-interaction-token/messages/@original"));
   assert.equal(webhookRequest.options.method, "PATCH");
 });
+
+
+test("blog-draft defers immediately and validates draft fields before database access", async () => {
+  const pair = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
+  const publicKey = hex(await crypto.subtle.exportKey("raw", pair.publicKey));
+  const request = await signedRequest({
+    type: 2,
+    application_id: "123456789012345678",
+    token: "draft-interaction-token",
+    data: { name: "blog-draft", options: [
+      { name: "title", value: "" },
+      { name: "body1", value: "本文テスト" }
+    ] },
+    member: { user: { id: "123456789012345678", username: "test-user" }, nick: "テスト投稿者" }
+  }, pair);
+  const tasks = [];
+  let webhookRequest;
+  const ctx = { waitUntil(promise) { tasks.push(promise); } };
+  const response = await worker.fetch(request, {
+    DISCORD_PUBLIC_KEY: publicKey,
+    DISCORD_API_FETCH: async (url, options) => {
+      webhookRequest = { url, options };
+      return new Response("{}", { status: 200 });
+    }
+  }, ctx);
+  assert.equal(response.status, 200);
+  const payload = await response.json();
+  assert.equal(payload.type, 5);
+  assert.equal(payload.data.flags, 64);
+  await Promise.all(tasks);
+  const completed = JSON.parse(webhookRequest.options.body);
+  assert.match(completed.content, /タイトルは1〜100文字/);
+});
