@@ -19,6 +19,13 @@ const cleanHttpsUrl = (value, field, allowedHosts) => {
   return parsed.toString();
 };
 
+async function assertMemberWritesEnabled(db) {
+  const stop = await db.query("SELECT value FROM system_settings WHERE key='emergency_stop' FOR SHARE");
+  if (stop.rows[0]?.value?.enabled === true) {
+    throw new Error('緊急停止中はメンバー管理を実行できません。');
+  }
+}
+
 function normalizeFields(fields = {}) {
   return {
     name: cleanText(fields.name, 80, '名前', true),
@@ -48,6 +55,7 @@ export async function createWebsiteMember({ fields, actorId }) {
   const db = await pool.connect();
   try {
     await db.query('BEGIN');
+    await assertMemberWritesEnabled(db);
     const result = await db.query(
       `INSERT INTO website_members(id,name,nickname,icon,games,hobbies,skills,bio,x_url,youtube_url,created_by_discord_id,updated_by_discord_id,display_order)
        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11,(SELECT COALESCE(MAX(display_order),-1)+1 FROM website_members)) RETURNING *`,
@@ -70,6 +78,7 @@ export async function updateWebsiteMember({ memberId, fields, actorId }) {
   const db = await pool.connect();
   try {
     await db.query('BEGIN');
+    await assertMemberWritesEnabled(db);
     const found = await db.query('SELECT * FROM website_members WHERE id=$1 FOR UPDATE', [memberId]);
     const before = found.rows[0];
     if (!before) throw new Error('メンバーが見つかりません。');
@@ -106,6 +115,7 @@ export async function setWebsiteMemberActive({ memberId, active, actorId }) {
   const db = await pool.connect();
   try {
     await db.query('BEGIN');
+    await assertMemberWritesEnabled(db);
     const found = await db.query('SELECT id,name,is_active FROM website_members WHERE id=$1 FOR UPDATE', [memberId]);
     const before = found.rows[0];
     if (!before) throw new Error('メンバーが見つかりません。');
