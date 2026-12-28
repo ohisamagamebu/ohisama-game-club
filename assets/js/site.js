@@ -1,0 +1,101 @@
+(() => {
+  const path = location.pathname;
+  const marker = '/ohisama-game-club/';
+  const base = path.includes(marker) ? marker : '/';
+  const url = p => base + p.replace(/^\/+/, '');
+  const page = document.body.dataset.page || '';
+  const xUrl = 'https://x.com/ohisamagamebu';
+
+  const header = document.getElementById('site-header');
+  const footer = document.getElementById('site-footer');
+  if (header) header.innerHTML = `
+    <header class="site-header"><a class="brand" href="${url('')}"><span class="brand-sun">☀</span><span>おひさまゲーム部<small>OHISAMA GAMING CLUB</small></span></a>
+    <button class="menu-toggle" aria-label="メニューを開く" aria-expanded="false">☰</button>
+    <nav class="nav"><a href="${url('')}">HOME</a><a href="${url('about/')}">ABOUT</a><a href="${url('member/')}">MEMBER</a><a href="${url('news/')}">NEWS</a><a href="${url('sponsor/')}">SPONSOR</a><a href="${url('contact/')}">CONTACT</a></nav></header>`;
+  if (footer) footer.innerHTML = `<footer class="site-footer"><div class="wrap footer-main"><div><a class="footer-brand" href="${url('')}">☀ おひさまゲーム部</a><p>緩く、楽しく。</p><small>OHISAMA GAMING CLUB</small></div><nav><a href="${url('')}">HOME</a><a href="${url('about/')}">ABOUT</a><a href="${url('member/')}">MEMBER</a><a href="${url('news/')}">NEWS</a><a href="${url('sponsor/')}">SPONSOR</a><a href="${url('contact/')}">CONTACT</a><a href="${xUrl}" target="_blank" rel="noopener">OFFICIAL X ↗</a></nav></div><div class="footer-bottom">© OHISAMA GAMING CLUB <span>ONE TEAM. ONE SUN.</span></div></footer>`;
+
+  const toggle = document.querySelector('.menu-toggle');
+  const nav = document.querySelector('.nav');
+  if (toggle && nav) toggle.addEventListener('click', () => {
+    const open = nav.classList.toggle('open');
+    toggle.setAttribute('aria-expanded', String(open));
+  });
+  nav?.querySelectorAll('a').forEach(a => a.addEventListener('click', () => {
+    nav.classList.remove('open'); toggle?.setAttribute('aria-expanded', 'false');
+  }));
+
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const dateFmt = d => (d || '').replaceAll('-', '.');
+  const articleUrl = id => url(`news/detail/?id=${encodeURIComponent(id)}`);
+  const memberUrl = id => url(`member/${id}/`);
+  const categoryLabel = key => ({event:'大会・イベント',info:'チームからのお知らせ',report:'活動レポート'}[key] || 'お知らせ');
+
+  Promise.all([
+    fetch(url('data/news.json')).then(r => r.json()).catch(() => []),
+    fetch(url('data/members.json')).then(r => r.json()).catch(() => [])
+  ]).then(([news, members]) => {
+    news.sort((a,b) => b.date.localeCompare(a.date));
+    const partners = []; // スポンサーが決まったらここに追加
+    const partnerHTML = partners.length ? partners.map(p => `<a class="partner-logo" href="${esc(p.url || '#')}" target="_blank" rel="noopener">${esc(p.name)}</a>`).join('') : '<span class="partner-empty">パートナー情報は決まり次第掲載します ☀</span>';
+
+    const partnerTop = document.getElementById('partner-logos');
+    if (partnerTop) partnerTop.innerHTML = partnerHTML;
+    const sponsorHTML = partners.length ? partners.map(p => `<article class="sponsor-card"><div class="sponsor-logo">${esc(p.logo || '☀')}</div><h3>${esc(p.name)}</h3><p>${esc(p.description || '')}</p>${p.url ? `<a class="text-link" href="${esc(p.url)}" target="_blank" rel="noopener">公式サイト →</a>` : ''}</article>`).join('') : '<article class="sponsor-card sponsor-empty"><div class="sponsor-logo">☀</div><h3>SUPPORTING OUR COMMUNITY</h3><p>おひさまゲーム部の活動を応援してくださるスポンサー・パートナーを募集しています。</p><a class="text-link" href="'+url('sponsor/')+'">スポンサーについて →</a></article>';
+    ['sponsor-cards','sponsor-page-grid'].forEach(id => { const el=document.getElementById(id); if(el) el.innerHTML=sponsorHTML; });
+
+    const featured = news.filter(n => n.featured !== false).slice(0,5);
+    const slides = document.getElementById('featured-slides');
+    const dots = document.getElementById('slide-dots');
+    if (slides) {
+      slides.innerHTML = featured.map((n,i) => `<a class="topic-slide ${i===0?'active':''}" href="${articleUrl(n.id)}" data-slide="${i}"><div class="topic-art"><span>${esc(n.visual || '☀️')}</span><i>OHISAMA TOPICS</i></div><div class="topic-copy"><span class="news-tag">${esc(n.category || categoryLabel(n.categoryKey))}</span><time>${dateFmt(n.date)}</time><h3>${esc(n.title)}</h3><p>${esc(n.summary)}</p><b>記事を読む →</b></div></a>`).join('') || '<div class="empty-state">最新トピックスを準備中です。</div>';
+      if (dots) dots.innerHTML = featured.map((_,i)=>`<button class="dot ${i===0?'active':''}" aria-label="${i+1}番目のトピック" data-dot="${i}"></button>`).join('');
+      let current=0, timer=null;
+      const show = i => {
+        if (!featured.length) return;
+        current=(i+featured.length)%featured.length;
+        slides.querySelectorAll('.topic-slide').forEach((s,j)=>s.classList.toggle('active',j===current));
+        dots?.querySelectorAll('.dot').forEach((d,j)=>d.classList.toggle('active',j===current));
+      };
+      const restart=()=>{ if(timer) clearInterval(timer); if(featured.length>1) timer=setInterval(()=>show(current+1),6000); };
+      document.getElementById('slide-prev')?.addEventListener('click',()=>{show(current-1);restart();});
+      document.getElementById('slide-next')?.addEventListener('click',()=>{show(current+1);restart();});
+      dots?.addEventListener('click',e=>{const b=e.target.closest('[data-dot]');if(b){show(Number(b.dataset.dot));restart();}});
+      restart();
+    }
+
+    const newsCard = n => `<a class="news-card" href="${articleUrl(n.id)}"><div class="news-art">${esc(n.visual || '☀️')}</div><div class="news-card-body"><div class="news-meta"><span class="news-tag">${esc(n.category || categoryLabel(n.categoryKey))}</span><time>${dateFmt(n.date)}</time></div><h3>${esc(n.title)}</h3><p>${esc(n.summary)}</p><b>READ MORE →</b></div></a>`;
+    const homeNews = document.getElementById('home-news');
+    if (homeNews) homeNews.innerHTML = news.slice(0,3).map(n=>`<a class="news-row" href="${articleUrl(n.id)}"><span class="news-tag">${esc(n.category || categoryLabel(n.categoryKey))}</span><span class="news-row-title">${esc(n.title)}</span><time>${dateFmt(n.date)}</time><b>→</b></a>`).join('') || '<p class="empty-state">ニュースを準備中です。</p>';
+
+    const newsGrid = document.getElementById('news-grid');
+    if (newsGrid) {
+      const render = filter => { const list = filter==='all' ? news : news.filter(n=>n.categoryKey===filter); newsGrid.innerHTML=list.map(newsCard).join('') || '<p class="empty-state">このカテゴリーの記事はまだありません。</p>'; };
+      render('all');
+      document.getElementById('news-filters')?.addEventListener('click',e=>{const b=e.target.closest('[data-filter]');if(!b)return;document.querySelectorAll('.filter').forEach(x=>x.classList.toggle('active',x===b));render(b.dataset.filter);});
+    }
+
+    if (page==='news-detail') {
+      const id = new URLSearchParams(location.search).get('id');
+      const n = news.find(x=>x.id===id) || news[0];
+      const article = document.getElementById('news-article');
+      if (article && n) article.innerHTML = `<div class="article-head"><span class="news-tag">${esc(n.category || categoryLabel(n.categoryKey))}</span><time>${dateFmt(n.date)}</time><h1>${esc(n.title)}</h1><p>${esc(n.summary)}</p></div><div class="article-art">${esc(n.visual || '☀️')}</div><div class="article-body">${(n.body||[]).map(p=>`<p>${esc(p)}</p>`).join('')}</div><a class="btn btn-outline" href="${url('news/')}">← NEWS一覧へ戻る</a>`;
+      else if(article) article.innerHTML='<p class="empty-state">記事が見つかりませんでした。</p><a href="'+url('news/')+'">NEWS一覧へ</a>';
+    }
+
+    const memberCard = m => `<a class="member-card" href="${memberUrl(m.id)}"><span class="member-avatar">${esc(m.icon || '☀️')}</span><b>${esc(m.name)}</b></a>`;
+    const memberGrid = document.getElementById('member-grid');
+    if(memberGrid) memberGrid.innerHTML=members.map(memberCard).join('');
+    const preview = document.getElementById('member-preview');
+    if(preview) preview.innerHTML=members.slice(0,4).map(memberCard).join('');
+
+    if(page==='member-profile'){
+      const id=document.body.dataset.memberId;
+      const m=members.find(x=>x.id===id);
+      const el=document.getElementById('member-profile');
+      if(el && m) {
+        const socials=[m.x?`<a class="btn btn-outline" href="${esc(m.x)}" target="_blank" rel="noopener">X ↗</a>`:'',m.youtube?`<a class="btn btn-outline" href="${esc(m.youtube)}" target="_blank" rel="noopener">YouTube ↗</a>`:'',(m.links||[]).map(l=>`<a class="btn btn-outline" href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.label)} ↗</a>`).join('')].join('');
+        el.innerHTML=`<article class="profile-card"><div class="profile-top"><span class="profile-avatar">${esc(m.icon||'☀️')}</span><div><p class="eyebrow">OHISAMA GAMING CLUB MEMBER</p><h1>${esc(m.name)}</h1><p>${esc(m.nickname||'')}</p></div></div><div class="profile-fields"><div><small>好きなゲーム</small><b>${esc(m.games)}</b></div><div><small>趣味</small><b>${esc(m.hobbies)}</b></div><div><small>得意なこと</small><b>${esc(m.skills)}</b></div></div><div class="profile-bio"><h2>SELF INTRODUCTION</h2><p>${esc(m.bio)}</p></div><div class="profile-social">${socials || '<p class="muted">SNSリンクは本人の了承を得て掲載します。</p>'}</div></article><div class="center back-link"><a class="btn btn-outline" href="${url('member/')}">← メンバー一覧へ戻る</a></div>`;
+      } else if(el) el.innerHTML='<p class="empty-state">プロフィールが見つかりません。</p>';
+    }
+  });
+})();
