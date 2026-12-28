@@ -7,7 +7,7 @@ import {audit} from './services/audit.js';
 import {addDraftImage,approvePost,editPostForReapproval,listMyDrafts,publishDueScheduledPosts,rejectPost,removeDraftImage,replaceDraftImage,saveDraft,submitDraftForApproval,submitPost,updateDraft} from './services/blog.js';
 import {issueOtpChallenge,invalidateOtpChallenge,verifyOtpChallenge} from './services/otp.js';
 import {grantRecoveryProxy,hasProxyPermission,listProxyDelegations,revokeProxyDelegation} from './services/delegations.js';
-import {approveRecoveryTask,assignRecoveryTask,completeRecoveryTask,createRecoveryTask,listRecoveryTasks,testRecoveryTask,updateRecoveryTask} from './services/recovery.js';
+import {approveRecoveryTask,assignRecoveryTask,completeRecoveryTask,createRecoveryTask,listRecoveryTasks,processRecoveryTaskDeadlines,testRecoveryTask,updateRecoveryTask} from './services/recovery.js';
 import {createAutomaticBackup,createManualBackup,expireOldBackups,listBackups,previewBackupRestore,verifyBackup} from './services/backups.js';
 
 const client=new Client({intents:[GatewayIntentBits.Guilds,GatewayIntentBits.GuildMembers]});
@@ -673,6 +673,19 @@ client.on(Events.InteractionCreate,async i=>{
 client.once(Events.ClientReady,c=>{
   console.log('Discord bot ready: '+c.user.tag);
   processApprovalDeadlines().catch(error=>console.error('[approval deadlines]',error));
+  const recoveryDeadlineCheck=async()=>{
+    try{
+      const notices=await processRecoveryTaskDeadlines();
+      for(const n of notices){
+        const label=n.type==='due_soon'?'期限24時間以内':n.type==='overdue'?'期限超過':'期限超過24時間・エスカレーション';
+        await adminLog('⏰ RECOVERY TASK '+label+': '+n.title+' / '+n.id+' / '+n.severity+' / due '+new Date(n.due_at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})+' / assignees '+(n.assignees||[]).join(', '));
+      }
+    }catch(error){console.error('[recovery task deadlines]',error);await adminLog('RECOVERY TASK DEADLINE CHECK ERROR: '+String(error.message||error).slice(0,500));}
+  };
+  recoveryDeadlineCheck();
+  const recoveryDeadlineTimer=setInterval(recoveryDeadlineCheck,15*60*1000);
+  recoveryDeadlineTimer.unref();
+
   const approvalTimer=setInterval(()=>processApprovalDeadlines().catch(error=>console.error('[approval deadlines]',error)),5*60*1000);
   approvalTimer.unref();
   const publishScheduled=async()=>{
