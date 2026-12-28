@@ -118,3 +118,50 @@ test("OTP verification rejects malformed challenge identity without database acc
   });
   assert.equal(result.ok, false);
 });
+
+
+test("recovery task creation validates title, severity, and actor before database access", async () => {
+  const { createRecoveryTaskWorker } = await import("../src/database.js");
+  await assert.rejects(createRecoveryTaskWorker({}, {
+    actorId: "123456789012345678", title: "", severity: "normal"
+  }), /タスク名は1〜120文字/);
+  await assert.rejects(createRecoveryTaskWorker({}, {
+    actorId: "123456789012345678", title: "復旧", severity: "unknown"
+  }), /重要度が不正/);
+  await assert.rejects(createRecoveryTaskWorker({}, {
+    actorId: "bad-id", title: "復旧", severity: "normal"
+  }), /作成者を確認できません/);
+});
+
+test("recovery task commands validate UUIDs and input before database access", async () => {
+  const { updateRecoveryTaskWorker, completeRecoveryTaskWorker, testRecoveryTaskWorker } = await import("../src/database.js");
+  await assert.rejects(updateRecoveryTaskWorker({}, {
+    taskId: "invalid", actorId: "123456789012345678", status: "in_progress"
+  }), /タスクIDの形式/);
+  await assert.rejects(completeRecoveryTaskWorker({}, {
+    taskId: "00000000-0000-4000-8000-000000000001",
+    actorId: "123456789012345678", report: ""
+  }), /完了報告は1〜3,000文字/);
+  await assert.rejects(testRecoveryTaskWorker({}, {
+    taskId: "00000000-0000-4000-8000-000000000001",
+    actorId: "123456789012345678", passed: true, resultText: ""
+  }), /テスト結果は1〜2,000文字/);
+});
+
+test("incident creation and update fail closed on malformed values before database access", async () => {
+  const { createIncidentWorker, updateIncidentWorker } = await import("../src/database.js");
+  await assert.rejects(createIncidentWorker({}, {
+    actorId: "123456789012345678", severity: "critical", summary: "", rootCause: "cause", impact: "impact"
+  }), /概要（200文字以内）/);
+  await assert.rejects(updateIncidentWorker({}, {
+    actorId: "123456789012345678",
+    incidentId: "00000000-0000-4000-8000-000000000001",
+    status: "unknown", rootCause: "cause", impact: "impact", prevention: "prevention"
+  }), /障害状態が不正/);
+  await assert.rejects(updateIncidentWorker({}, {
+    actorId: "123456789012345678",
+    incidentId: "00000000-0000-4000-8000-000000000001",
+    status: "monitoring", rootCause: "cause", impact: "impact", prevention: "prevention",
+    stoppedAt: "2027-01-01T10:00:00"
+  }), /タイムゾーン付きISO 8601/);
+});
