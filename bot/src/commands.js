@@ -6,6 +6,7 @@ export const commands = [
     .addStringOption(o=>o.setName('body1').setDescription('本文1/3（最大4,000文字）').setMaxLength(4000).setRequired(true))
     .addStringOption(o=>o.setName('body2').setDescription('本文2/3（最大4,000文字）').setMaxLength(4000))
     .addStringOption(o=>o.setName('body3').setDescription('本文3/3（最大2,000文字）').setMaxLength(2000))
+    .addBooleanOption(o=>o.setName('official').setDescription('公式ブログとして投稿（管理者専用）'))
     .addAttachmentOption(o=>o.setName('photo1').setDescription('写真1'))
     .addAttachmentOption(o=>o.setName('photo2').setDescription('写真2'))
     .addAttachmentOption(o=>o.setName('photo3').setDescription('写真3'))
