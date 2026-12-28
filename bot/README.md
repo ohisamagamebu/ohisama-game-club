@@ -67,7 +67,7 @@ Discordで投稿を受け付け、管理者の承認後に公開するBot/APIで
 本番公開へ進む前に、[本番公開前の最終準備チェックリスト](docs/PRODUCTION_READINESS.md)を順番に実施してください。CI成功だけでは本番環境の準備完了とは判定しません。
 
 ## セットアップ
-1. PostgreSQLとS3互換ストレージを用意します。
+1. PostgreSQLとS3互換ストレージを用意します。 `S3_PUBLIC_BASE_URL` には、画像が公開配信されるバケットルートURL（例: `https://cdn.example.com/ohisama-blog`）を設定します。
 2. `.env.example` を `.env` にコピーし、Discord Developer PortalのBot Token等を設定します。`OTP_PEPPER` は `openssl rand -hex 32` で生成した値に置き換えてください。自動バックアップを有効にする場合は `BACKUP_ENCRYPTION_KEY` に別途生成した32バイト鍵を設定します（空欄なら自動バックアップは無効）。本番運用ではバックアップ鍵の設定と隔離環境への復元訓練を必須としてください。Tokenや秘密鍵をGitHubへコミットしないでください。
 3. `npm install`
 4. `npm run migrate`（未適用のDBマイグレーションを適用）
@@ -86,7 +86,7 @@ Discordで投稿を受け付け、管理者の承認後に公開するBot/APIで
 ## セキュリティと運用上の注意
 - Bot Token、DB接続文字列、ストレージキー、`OTP_PEPPER`、`BACKUP_ENCRYPTION_KEY` はホスティング環境のSecretにだけ保存します。
 - BotはまだDiscordサーバーに招待・接続していません。サーバーへの導入や権限変更は管理者自身の明示的な操作が必要です。
-- 画像URLの生成はSupabase Storage S3 endpoint形式を想定した初期実装です。採用ストレージに合わせて最終確認してください。
+- 画像の公開URLは必須設定 `S3_PUBLIC_BASE_URL` から生成します。Supabase Storage・S3 path-style・CDNなど、採用ストレージの「バケット名まで含む公開URLルート」を指定してください。HTTPS必須（localhostのテストのみHTTP可）で、画像キーを付けたURLがブラウザーから読み取れる必要があります。
 - 画像アップロードはDBトランザクション外のオブジェクト保存を伴います。`/blog-image-cleanup execute:false` で候補を確認し、実削除はOTP確認後に24時間以上経過した未参照オブジェクトだけを対象に実行します。部分失敗時も成功・失敗件数を監査ログに記録します。
 - 手動・自動バックアップは `pg_dump` カスタム形式をAES-256-GCMで暗号化してS3互換ストレージへ保存します。`BACKUP_ENCRYPTION_KEY` が未設定なら作成・検証を拒否します。
 - 自動バックアップは毎日03:00（Asia/Tokyo）に実行し、30日経過したバックアップ本体を削除します。履歴メタデータはDBに残します。
