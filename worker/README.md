@@ -26,6 +26,7 @@ tests pass.
 - Deferred interaction responses for database-backed commands, followed by an interaction-webhook edit.
 - Review-channel messages with approve/reject buttons; approval requires a DM-delivered six-digit OTP, and rejection requires a reason plus OTP.
 - OTP challenge issuance, per-user rate limiting, five-minute expiry, three attempts, HMAC-SHA256 hashing, and audit events.
+- Cron-based scheduled publishing with transactional row locking, emergency-stop enforcement, and author DM notifications.
 - Cloudinary image adapter with signed server-side uploads, strict Discord CDN host validation, MIME/magic-byte checks, 8 MB per-image limit, and cleanup on database transaction failure.
 - Blog draft creation runs in a Prisma Postgres transaction, checks the emergency-stop setting, and writes an audit record.
 - `GET /health` performs a database connectivity check when required secrets exist.
@@ -36,8 +37,7 @@ The public API routes query the existing PostgreSQL schema. The SQL migrations
 under `bot/migrations/` still need to be applied to the Prisma Postgres
 instance before data-backed routes can return real records.
 
-Scheduled publishing execution, the remaining Discord commands, backups, and
-recovery workflows are **not yet ported**. Commands not yet ported return a clear migration notice rather than
+The remaining Discord commands, backups, and recovery workflows are **not yet ported**. Commands not yet ported return a clear migration notice rather than
 pretending the operation succeeded.
 
 ## Secrets
