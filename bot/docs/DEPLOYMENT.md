@@ -1,0 +1,104 @@
+# 本番導入手順・チェックリスト
+
+この文書は、開発ブランチの実装を本番へ導入するときの順番と安全確認を定めます。現時点では本番ホスト・DB・S3・Discordサーバーへの接続は行っていません。秘密情報をGitへコミットしないでください。
+
+## 1. 本番リソース
+
+- Node.js 22対応のコンテナホスト（Docker対応、常時稼働、HTTPS終端、永続ログ）
+- PostgreSQL 16以上。TLS接続、定期スナップショット、接続元制限を有効化
+- S3互換ストレージ。画像用とバックアップ用のバケット分離を推奨
+- Discord Application / Bot と導入先Guild
+- Bot/API用のHTTPSドメイン。GitHub Pagesのドメインとは分ける
+
+Bot/APIはGitHub Pagesでは実行できません。GitHub Pagesは既存の静的サイトを配信し、Bot/APIだけをコンテナホストへ配置します。
+
+## 2. Secret・環境変数
+
+ホストのSecret管理機能へ設定します。 .env や秘密値をGitHubへコミットしないでください。
+
+| 変数 | 用途 |
+|---|---|
+| DISCORD_TOKEN | Bot Token |
+| DISCORD_APPLICATION_ID | Discord Application ID |
+| DISCORD_GUILD_ID | 導入先サーバーID |
+| BLOG_ADMIN_ROLE_IDS | ブログ管理ロールID（カンマ区切り） |
+| SERVER_ADMIN_ROLE_IDS | サーバー管理ロールID（カンマ区切り） |
+| ADMIN_REVIEW_CHANNEL_ID | 承認通知チャンネルID |
+| ADMIN_LOG_CHANNEL_ID | 管理ログチャンネルID |
+| DATABASE_URL | 本番PostgreSQL接続文字列 |
+| DATABASE_SSL | TLSを使う場合 true |
+| DATABASE_SSL_REJECT_UNAUTHORIZED | 証明書検証。原則 true |
+| S3_ENDPOINT / S3_REGION | S3互換エンドポイント・リージョン |
+| S3_BUCKET | 画像保存バケット |
+| S3_ACCESS_KEY_ID / S3_SECRET_ACCESS_KEY | S3アクセス資格情報 |
+| S3_FORCE_PATH_STYLE | プロバイダーに合わせて設定 |
+| OTP_PEPPER | OTP用の独立した32バイト以上の秘密値 |
+| BACKUP_ENCRYPTION_KEY | バックアップ用の32バイト鍵を64桁hexで設定 |
+| PUBLIC_SITE_ORIGIN | 公開サイトのOrigin。通常 https://ohisamagamebu.github.io |
+| PORT | API待受ポート。通常 3000 |
+
+OTP_PEPPER と BACKUP_ENCRYPTION_KEY は別々に生成します。生成例：
+
+    openssl rand -hex 32
+    openssl rand -hex 32
+
+鍵を紛失すると暗号化バックアップを復号できません。バックアップ鍵はパスワード管理庫等へ別途安全に保管し、アクセス権と復旧手順を確認してください。
+
+## 3. Discord側の設定
+
+1. Discord Developer PortalでBotを作成し、Bot TokenをSecretとして登録します。
+2. Server Members Intentを有効にします（BotはGuildMembers intentを利用します）。
+3. OAuth2 URL Generatorで bot と applications.commands を選択します。
+4. 必要最小限の権限として、対象チャンネルの閲覧、メッセージ送信、埋め込みリンク、必要なメッセージ履歴を付与します。
+5. 承認通知・管理ログチャンネルを作成し、チャンネルIDと管理ロールIDを設定します。
+6. Botを招待した後、ロール・チャンネル権限とDM受信設定を管理者自身で確認します。
+
+## 4. 初回デプロイ順
+
+本番データベースのバックアップを取得し、復元可能性を確認してから実行します。
+
+1. リリース対象のコミットSHAとCI成功を確認します。
+2. 本番PostgreSQLへ接続できる実行環境を準備します。
+3. コンテナをビルドし、Secretを注入します。
+4. 一回限りのリリースジョブとして npm run migrate を実行します。Botを複数起動する前に完了させます。
+5. npm run register を一度実行してGuild Slash Commandsを登録します。
+6. Bot/APIコンテナを起動します。ポート3000をHTTPSリバースプロキシの背後へ公開します。
+7. GET /health が status: ok を返すことを確認します。BotまたはDBが未接続なら正常扱いにしません。
+8. テスト用の非公開記事で投稿→承認→API取得を確認します。テスト投稿は本番公開しないでください。
+9. テスト用画像をアップロードし、公開URL・CORS・削除動作を確認します。
+10. 手動バックアップを作成し、検証と隔離環境への復元訓練を行います。
+
+## 5. 公式サイトとの接続
+
+リポジトリルートの data/blog-config.json の apiBaseUrl にBot/APIのHTTPSベースURLを設定します。例：
+
+    {
+      "apiBaseUrl": "https://blog-api.example.com"
+    }
+
+実際のAPIドメインに置き換えてください。API側の PUBLIC_SITE_ORIGIN は公開サイトのOriginと完全一致させます。空欄のままなら既存の静的ブログデータへフォールバックします。API接続前にGitHub Pages側の変更を公開しないでください。
+
+## 6. リリース判定
+
+- [ ] 本番用Secretがすべて登録済みで、ログへ値が出ない
+- [ ] DB接続TLS、バックアップ、復元訓練が確認済み
+- [ ] S3互換ストレージの実際のURL形式・公開範囲・削除権限が確認済み
+- [ ] Discord BotのIntent、ロール、チャンネル、DMが確認済み
+- [ ] マイグレーションの適用結果を記録済み
+- [ ] Slash Commands登録済み
+- [ ] /health が正常
+- [ ] 投稿・承認・却下・非公開・再公開承認・予約公開の一連のテスト済み
+- [ ] 緊急停止・解除承認・OTP・監査ログの運用担当者が確認済み
+- [ ] サイトAPI接続、CORS、画像表示を確認済み
+- [ ] 公開責任者が公開を承認済み
+
+## 7. 現在の未完了事項・制約
+
+- 本番ホスト、DB、S3、Discord Guildの実情報はまだ受け取っていません。実接続・本番マイグレーション・Bot招待は未実施です。
+- CIのS3テストはMotoによるS3互換モックです。本番プロバイダー固有のACL、URL、TLS、IAM設定の代替にはなりません。
+- 自動監視はDBとDiscord Bot接続の確認が中心です。公開サイト外形監視、アプリ固有の異常検知、自動再停止は未実装です。
+- OTPと複数承認は全ての重要操作に一律適用されていません。緊急停止解除はOTP＋別管理者承認、ブログ再公開は別管理者承認を適用しています。
+- メンバー管理、閲覧数分析、ブログ検索・ページングUI、OGP、画像孤立ファイル清掃、開発・メンテナンス管理の一部は今後の拡張項目です。
+- 本番運用前に、Discord/S3を含む実環境の権限・競合・失敗時動作を管理者立会いで検証してください。
+
+本番公開は、上記チェックリストの完了と公開責任者の承認後に行います。
