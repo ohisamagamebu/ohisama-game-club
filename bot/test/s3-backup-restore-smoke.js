@@ -67,22 +67,19 @@ try {
     [cleanupPostId, referencedKey]
   );
 
-  const originalNow = Date.now;
-  try {
-    Date.now = () => originalNow() + 48 * 60 * 60 * 1000;
-    const preview = await cleanupOrphanedBlogImages({ execute: false, minimumAgeHours: 24 });
+  const testNow = Date.now() + 48 * 60 * 60 * 1000;
+  {
+    const preview = await cleanupOrphanedBlogImages({ execute: false, minimumAgeHours: 24, now: testNow });
     assert.equal(preview.orphanCount, 1, 'dry-run must identify only unreferenced old images');
     assert.equal(preview.deletedCount, 0, 'dry-run must never delete objects');
     const stillThere = await client.send(new GetObjectCommand({ Bucket: bucket, Key: orphanKey }));
     assert.ok(stillThere.Body, 'dry-run must preserve the orphan candidate');
-    const cleanup = await cleanupOrphanedBlogImages({ actorId: 'ci-image-cleanup-admin', execute: true, minimumAgeHours: 24 });
+    const cleanup = await cleanupOrphanedBlogImages({ actorId: 'ci-image-cleanup-admin', execute: true, minimumAgeHours: 24, now: testNow });
     assert.equal(cleanup.deletedCount, 1, 'confirmed cleanup must delete the old orphan only');
     await assert.rejects(client.send(new GetObjectCommand({ Bucket: bucket, Key: orphanKey })));
     const preserved = await client.send(new GetObjectCommand({ Bucket: bucket, Key: referencedKey }));
     assert.ok(preserved.Body, 'referenced blog images must never be deleted');
     console.log('Orphan image cleanup dry-run, age threshold, reference protection, and confirmed deletion verified.');
-  } finally {
-    Date.now = originalNow;
   }
 } finally {
   if (orphanKey) await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: orphanKey })).catch(() => {});
