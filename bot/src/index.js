@@ -357,6 +357,16 @@ client.on(Events.InteractionCreate,async i=>{
         ? '解除申請を送信しました。別の管理者1名の承認後に再開されます。申請期限は24時間です。'
         : '有効な解除申請がすでにあるため、承認カードを再掲しました。別の管理者による確認を待っています。');
     }
+    if(i.isChatInputCommand()&&i.commandName==='audit-recent'){
+      if(!isAdmin(i))return i.reply({content:'管理者専用機能です。',ephemeral:true});
+      const limit=i.options.getInteger('limit')||10;
+      const r=await query('SELECT actor_discord_id,action,target_type,target_id,created_at FROM audit_logs ORDER BY created_at DESC LIMIT $1',[limit]);
+      const lines=r.rows.map(row=>{
+        const at=new Date(row.created_at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'});
+        return at+' | '+row.action+' | actor '+(row.actor_discord_id||'system')+' | '+(row.target_type||'-')+':'+(row.target_id||'-');
+      });
+      return i.reply({content:'📋 直近の監査ログ\\n'+(lines.join('\\n')||'ログはありません。').slice(0,1850),ephemeral:true});
+    }
     if(i.isChatInputCommand()&&i.commandName==='panel'){
       if(!isAdmin(i))return i.reply({content:'管理者専用機能です。',ephemeral:true});
       await audit({actorId:i.user.id,action:'panel.open',targetType:'admin_panel'});return panelReply(i);
