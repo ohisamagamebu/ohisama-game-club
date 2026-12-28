@@ -121,3 +121,31 @@ test("daily blog view endpoint rejects malformed JSON", async () => {
   }), {});
   assert.equal(response.status, 400);
 });
+
+
+test("blog-my-drafts command is routed to the private draft handler", async () => {
+  const pair = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
+  const publicKey = hex(await crypto.subtle.exportKey("raw", pair.publicKey));
+  const request = await signedRequest({
+    type: 2,
+    data: { name: "blog-my-drafts" },
+    member: { user: { id: "123456789012345678" } }
+  }, pair);
+  const response = await worker.fetch(request, { DISCORD_PUBLIC_KEY: publicKey });
+  assert.equal(response.status, 200);
+  const payload = await response.json();
+  assert.equal(payload.type, 4);
+  assert.equal(payload.data.flags, 64);
+  assert.match(payload.data.content, /下書き一覧を取得できませんでした|下書きはありません|あなたの下書き/);
+});
+
+test("unported blog commands are not falsely acknowledged as completed", async () => {
+  const pair = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
+  const publicKey = hex(await crypto.subtle.exportKey("raw", pair.publicKey));
+  const request = await signedRequest({ type: 2, data: { name: "blog-submit" } }, pair);
+  const response = await worker.fetch(request, { DISCORD_PUBLIC_KEY: publicKey });
+  assert.equal(response.status, 200);
+  const payload = await response.json();
+  assert.equal(payload.type, 4);
+  assert.match(payload.data.content, /移行がまだ完了していません/);
+});
