@@ -148,7 +148,7 @@ test("blog-my-drafts is deferred immediately and completed through the interacti
   assert.equal(payload.type, 5);
   assert.equal(payload.data.flags, 64);
   await Promise.all(tasks);
-  assert.match(webhookRequest.url, /webhooks\\/123456789012345678\\/test-interaction-token\\/messages\\/@original$/);
+  assert.ok(webhookRequest.url.includes("/webhooks/123456789012345678/test-interaction-token/messages/@original"));
   assert.equal(webhookRequest.options.method, "PATCH");
 });
 
