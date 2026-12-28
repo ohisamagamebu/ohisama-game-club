@@ -162,3 +162,49 @@ test("unported blog commands are not falsely acknowledged as completed", async (
   assert.equal(payload.type, 4);
   assert.match(payload.data.content, /移行がまだ完了していません/);
 });
+
+
+test("blog-stats rejects members without administrator permission or configured roles", async () => {
+  const pair = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
+  const publicKey = hex(await crypto.subtle.exportKey("raw", pair.publicKey));
+  const request = await signedRequest({
+    type: 2,
+    data: { name: "blog-stats" },
+    member: { user: { id: "123456789012345678" }, permissions: "0", roles: [] }
+  }, pair);
+  const response = await worker.fetch(request, { DISCORD_PUBLIC_KEY: publicKey });
+  assert.equal(response.status, 200);
+  const payload = await response.json();
+  assert.equal(payload.type, 4);
+  assert.equal(payload.data.flags, 64);
+  assert.equal(payload.data.content, "管理者専用機能です。");
+});
+
+test("blog-stats defers administrator requests and completes privately", async () => {
+  const pair = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
+  const publicKey = hex(await crypto.subtle.exportKey("raw", pair.publicKey));
+  const request = await signedRequest({
+    type: 2,
+    application_id: "123456789012345678",
+    token: "stats-interaction-token",
+    data: { name: "blog-stats", options: [{ name: "limit", value: 5 }] },
+    member: { user: { id: "123456789012345678" }, permissions: "8", roles: [] }
+  }, pair);
+  const tasks = [];
+  let webhookRequest;
+  const ctx = { waitUntil(promise) { tasks.push(promise); } };
+  const response = await worker.fetch(request, {
+    DISCORD_PUBLIC_KEY: publicKey,
+    DISCORD_API_FETCH: async (url, options) => {
+      webhookRequest = { url, options };
+      return new Response("{}", { status: 200 });
+    }
+  }, ctx);
+  assert.equal(response.status, 200);
+  const payload = await response.json();
+  assert.equal(payload.type, 5);
+  assert.equal(payload.data.flags, 64);
+  await Promise.all(tasks);
+  assert.ok(webhookRequest.url.includes("/webhooks/123456789012345678/stats-interaction-token/messages/@original"));
+  assert.equal(webhookRequest.options.method, "PATCH");
+});
