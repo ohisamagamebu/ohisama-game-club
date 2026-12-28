@@ -10,7 +10,7 @@
     "test": "node --test test/*.test.js"
   },
   "dependencies": {
-    "@prisma/ppg": "^0.3.0"
+    "@prisma/ppg": "^1.0.1"
   },
   "devDependencies": {
     "wrangler": "^4.0.0"
