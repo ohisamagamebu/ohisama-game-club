@@ -65,6 +65,10 @@ test('incident-linked recovery workflow enforces independent review and snapshot
         grantRecoveryProxy({ userId: 'ci-proxy-user', grantedBy: 'ci-member-admin', hours: 2, scope: 'tasks' }),
         /緊急停止設定を確認できない/
       );
+      await assert.rejects(
+        setWebsiteMemberActive({ memberId: websiteMemberId, active: false, actorId: 'ci-member-admin' }),
+        /緊急停止設定を確認できない/
+      );
     } finally {
       await pool.query("UPDATE system_settings SET value=$1::jsonb WHERE key='emergency_stop'", [JSON.stringify(stopSetting?.value || { enabled: false })]);
     }
