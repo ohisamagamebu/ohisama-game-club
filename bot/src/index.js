@@ -959,7 +959,8 @@ client.on(Events.InteractionCreate,async i=>{
     }
   }catch(e){
     console.error('[interaction]',e);
-    if(i.isRepliable()&&!i.replied&&!i.deferred)await i.reply({content:'処理に失敗しました。管理者へ通知しました。',ephemeral:true}).catch(()=>{});
+    if(i.isRepliable()&&i.deferred)await i.editReply({content:'処理に失敗しました。管理者へ通知しました。'}).catch(()=>{});
+    else if(i.isRepliable()&&!i.replied)await i.reply({content:'処理に失敗しました。管理者へ通知しました。',ephemeral:true}).catch(()=>{});
     else if(i.isRepliable())await i.followUp({content:'処理に失敗しました。管理者へ通知しました。',ephemeral:true}).catch(()=>{});
     await adminLog('BOT ERROR: '+String(e.message||e).slice(0,1200));
   }
