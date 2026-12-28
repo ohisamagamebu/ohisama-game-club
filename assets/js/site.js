@@ -143,6 +143,9 @@
     const blogArchiveCard = b => `<a class="blog-archive-card" href="${blogUrl(b.id)}"><div class="blog-archive-photo">${blogImage(b)}<span class="blog-archive-avatar">${esc(b.authorIcon || '☀️')}</span></div><div class="blog-archive-copy"><span class="blog-archive-author">${esc(b.author || 'おひさまゲーム部')}</span><h3>${esc(b.title)}</h3><time>${dateFmt(b.date)}${b.time ? ' '+esc(b.time) : ''}</time></div></a>`;
     let blogArchivePage = 1;
     let selectedBlogArchive = 'all';
+    let blogSearchQuery = '';
+    const blogSearchInput = document.getElementById('blog-search');
+    const blogResultCount = document.getElementById('blog-result-count');
     const renderBlogArchive = (selected, resetPage = true) => {
       if(resetPage) blogArchivePage = 1;
       selectedBlogArchive = selected;
@@ -152,6 +155,11 @@
         const member=members.find(m=>m.id===selected);
         filtered=member ? blogs.filter(b=>!b.official && matchesMember(b,member)) : [];
       }
+      if(blogSearchQuery){
+        const query=blogSearchQuery.toLocaleLowerCase('ja');
+        filtered=filtered.filter(b=>[b.title,b.summary,b.author,b.body].some(value=>Array.isArray(value)?value.join(' ').toLocaleLowerCase('ja').includes(query):String(value||'').toLocaleLowerCase('ja').includes(query)));
+      }
+      if(blogResultCount) blogResultCount.textContent=blogSearchQuery ? `検索結果：${filtered.length}件` : `全${filtered.length}件`;
       if(latestBlog) {
         const latest=filtered[0];
         latestBlog.innerHTML=latest ? `<a class="blog-feature" href="${blogUrl(latest.id)}"><div class="blog-feature-photo">${blogImage(latest)}</div><div class="blog-feature-copy"><p class="eyebrow">${latest.official?'OFFICIAL BLOG':'MEMBER BLOG'}</p><h3>${esc(latest.title)}</h3><p>${esc(latest.summary || '')}</p><div class="blog-feature-meta"><span>${esc(latest.author || 'おひさまゲーム部')}</span><time>${dateFmt(latest.date)}</time></div><b>記事を読む →</b></div></a>` : '<p class="empty-state">このメンバーのブログはまだありません。</p>';
@@ -168,6 +176,10 @@
       memberFilter.innerHTML='<option value="all">すべてのブログ</option><option value="official">おひさまゲーム部 公式</option>'+members.map(m=>`<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('');
       memberFilter.addEventListener('change',()=>renderBlogArchive(memberFilter.value));
     }
+    blogSearchInput?.addEventListener('input',()=>{
+      blogSearchQuery=blogSearchInput.value.trim();
+      renderBlogArchive(selectedBlogArchive);
+    });
     renderBlogArchive('all');
     document.getElementById('blog-load-more')?.addEventListener('click',()=>{blogArchivePage+=1;renderBlogArchive(selectedBlogArchive,false);});
     if(memberList) memberList.innerHTML='<button class="blog-member-chip active" type="button" data-member="all"><span>☀️</span>すべて</button><button class="blog-member-chip" type="button" data-member="official"><span>📣</span>公式</button>'+members.map(m=>`<button class="blog-member-chip" type="button" data-member="${esc(m.id)}"><span>${esc(m.icon || '☀️')}</span>${esc(m.name)}</button>`).join('');
