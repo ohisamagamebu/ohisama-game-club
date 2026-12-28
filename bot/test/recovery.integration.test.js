@@ -56,6 +56,14 @@ test('incident-linked recovery workflow enforces independent review and snapshot
         /緊急停止中/
       );
       await assert.rejects(
+        updateWebsiteMember({ memberId: websiteMemberId, actorId: 'ci-member-admin', fields: { name: 'Must remain unchanged' } }),
+        /緊急停止中/
+      );
+      await assert.rejects(
+        createWebsiteMember({ actorId: 'ci-member-admin', fields: { name: 'Must not be created' } }),
+        /緊急停止中/
+      );
+      await assert.rejects(
         grantRecoveryProxy({ userId: 'ci-proxy-user', grantedBy: 'ci-member-admin', hours: 2, scope: 'tasks' }),
         /緊急停止中/
       );
@@ -67,6 +75,14 @@ test('incident-linked recovery workflow enforces independent review and snapshot
       );
       await assert.rejects(
         setWebsiteMemberActive({ memberId: websiteMemberId, active: false, actorId: 'ci-member-admin' }),
+        /緊急停止設定を確認できない/
+      );
+      await assert.rejects(
+        updateWebsiteMember({ memberId: websiteMemberId, actorId: 'ci-member-admin', fields: { name: 'Must remain unchanged' } }),
+        /緊急停止設定を確認できない/
+      );
+      await assert.rejects(
+        createWebsiteMember({ actorId: 'ci-member-admin', fields: { name: 'Must not be created' } }),
         /緊急停止設定を確認できない/
       );
     } finally {
