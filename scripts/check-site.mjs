@@ -6,7 +6,10 @@ const js = fs.readFileSync('assets/js/site.js', 'utf8');
 const checks = [
   ['blog archive load-more button', html.includes('id="blog-load-more"')],
   ['blog archive load-more click handler', js.includes("getElementById('blog-load-more')")],
-  ['blog archive page increment', js.includes('blogArchivePage+=1')]
+  ['blog archive page increment', js.includes('blogArchivePage+=1')],
+  ['blog search input', html.includes('id="blog-search"')],
+  ['blog search event handler', js.includes("blogSearchInput?.addEventListener('input'")],
+  ['blog search filtering', js.includes('blogSearchQuery.toLocaleLowerCase')]
 ];
 
 for (const [name, passed] of checks) {
