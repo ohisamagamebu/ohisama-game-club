@@ -1,5 +1,5 @@
-import { randomUUID, randomBytes, createCipheriv, createDecipheriv, createHash } from 'node:crypto';
-import { mkdtemp, open, rm, stat, writeFile } from 'node:fs/promises';
+import { randomUUID, createHash } from 'node:crypto';
+import { mkdtemp, rm, stat } from 'node:fs/promises';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,21 +9,15 @@ import { Transform } from 'node:stream';
 import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { config } from '../config.js';
 import { pool } from '../db.js';
+import { decryptBackupFile, encryptBackupFile, parseBackupEncryptionKey } from './backup-crypto.js';
 
 const s3 = new S3Client({
   endpoint: config.s3Endpoint, region: config.s3Region, forcePathStyle: config.s3ForcePathStyle,
   credentials: { accessKeyId: config.s3AccessKeyId, secretAccessKey: config.s3SecretAccessKey }
 });
-const MAGIC = 'ohisama-backup-v1';
 const MAX_BACKUP_BYTES = 2 * 1024 * 1024 * 1024;
 
-function encryptionKey() {
-  const raw = config.backupEncryptionKey || '';
-  if (!/^[a-f0-9]{64}$/i.test(raw)) {
-    throw new Error('BACKUP_ENCRYPTION_KEYに32バイトの16進数キーを設定してください（openssl rand -hex 32）。');
-  }
-  return Buffer.from(raw, 'hex');
-}
+function encryptionKey() { return parseBackupEncryptionKey(config.backupEncryptionKey); }
 
 function databaseEnvironment() {
   const url = new URL(config.databaseUrl);
@@ -89,15 +83,9 @@ async function createBackup(actorId, kind) {
     const dumpInfo = await stat(dumpPath);
     if (dumpInfo.size < 1 || dumpInfo.size > MAX_BACKUP_BYTES) throw new Error('バックアップサイズが許容範囲外です。');
 
-    const iv = randomBytes(12);
-    const cipher = createCipheriv('aes-256-gcm', key, iv);
-    await pipeline(createReadStream(dumpPath), cipher, createWriteStream(encryptedPath, { mode: 0o600 }));
-    const authTag = cipher.getAuthTag();
-    const header = Buffer.from(MAGIC + ':' + iv.toString('hex') + ':' + authTag.toString('hex') + '\n', 'utf8');
-    await writeFile(fullPath, header, { mode: 0o600 });
+    await encryptBackupFile(dumpPath, encryptedPath, fullPath, config.backupEncryptionKey);
     const hash = createHash('sha256');
-    hash.update(header);
-    await pipeline(createReadStream(encryptedPath), hashTransform(hash), createWriteStream(fullPath, { flags: 'a', mode: 0o600 }));
+    for await (const chunk of createReadStream(fullPath)) hash.update(chunk);
     const fullInfo = await stat(fullPath);
     const checksum = hash.digest('hex');
     const storageKey = 'backups/database/' + new Date().toISOString().slice(0,10) + '/' + id + '.dump.enc';
@@ -150,19 +138,7 @@ export async function verifyBackup(backupId, actorId) {
     await pipeline(object.Body, hashTransform(hash), createWriteStream(encryptedPath, { mode: 0o600 }));
     const actualChecksum = hash.digest('hex');
     if (actualChecksum !== backup.checksum) throw new Error('チェックサムが一致しません。バックアップを使用しないでください。');
-    const handle = await open(encryptedPath, 'r');
-    const headerBuffer = Buffer.alloc(200);
-    const { bytesRead } = await handle.read(headerBuffer, 0, headerBuffer.length, 0);
-    await handle.close();
-    const newline = headerBuffer.subarray(0, bytesRead).indexOf(10);
-    if (newline < 0 || newline > 150) throw new Error('バックアップヘッダーが不正です。');
-    const header = headerBuffer.subarray(0, newline).toString('utf8').split(':');
-    if (header.length !== 3 || header[0] !== MAGIC || !/^[a-f0-9]{24}$/.test(header[1]) || !/^[a-f0-9]{32}$/.test(header[2])) {
-      throw new Error('バックアップ形式またはヘッダーが不正です。');
-    }
-    const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(header[1], 'hex'));
-    decipher.setAuthTag(Buffer.from(header[2], 'hex'));
-    await pipeline(createReadStream(encryptedPath, { start: newline + 1 }), decipher, createWriteStream(dumpPath, { mode: 0o600 }));
+    await decryptBackupFile(encryptedPath, dumpPath, config.backupEncryptionKey);
     await runCommand('pg_restore', ['--list', dumpPath], databaseEnvironment());
     await pool.query(
       "UPDATE backup_runs SET detail=COALESCE(detail,'{}'::jsonb)||$2::jsonb WHERE id=$1",
@@ -254,19 +230,7 @@ export async function previewBackupRestore(backupId, actorId) {
     const actualChecksum = hash.digest('hex');
     if (actualChecksum !== backup.checksum) throw new Error('チェックサムが一致しません。復旧に使用しないでください。');
 
-    const handle = await open(encryptedPath, 'r');
-    const headerBuffer = Buffer.alloc(200);
-    const { bytesRead } = await handle.read(headerBuffer, 0, headerBuffer.length, 0);
-    await handle.close();
-    const newline = headerBuffer.subarray(0, bytesRead).indexOf(10);
-    if (newline < 0 || newline > 150) throw new Error('バックアップヘッダーが不正です。');
-    const header = headerBuffer.subarray(0, newline).toString('utf8').split(':');
-    if (header.length !== 3 || header[0] !== MAGIC || !/^[a-f0-9]{24}$/.test(header[1]) || !/^[a-f0-9]{32}$/.test(header[2])) {
-      throw new Error('バックアップ形式またはヘッダーが不正です。');
-    }
-    const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(header[1], 'hex'));
-    decipher.setAuthTag(Buffer.from(header[2], 'hex'));
-    await pipeline(createReadStream(encryptedPath, { start: newline + 1 }), decipher, createWriteStream(dumpPath, { mode: 0o600 }));
+    await decryptBackupFile(encryptedPath, dumpPath, config.backupEncryptionKey);
     const listing = await runCommandWithOutput('pg_restore', ['--list', dumpPath], databaseEnvironment());
     const entries = listing.split('\n').filter(line => line.trim() && !line.startsWith(';'));
     const preview = entries.slice(0, 12).map(line => line.trim().slice(0, 180));
