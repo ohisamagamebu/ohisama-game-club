@@ -7,6 +7,7 @@ test('incident-linked recovery workflow enforces independent review and snapshot
 }, async () => {
   const { pool } = await import('../src/db.js');
   const { approvePost, requestRepublishPost, unpublishPost } = await import('../src/services/blog.js');
+  const { getPublishedBlogPost } = await import('../src/services/blog-public.js');
   const {
     approveRecoveryTask, completeRecoveryTask, createIncident, createRecoveryTask,
     getRecoveryReport, testRecoveryTask, updateIncident, updateRecoveryTask
@@ -23,11 +24,15 @@ test('incident-linked recovery workflow enforces independent review and snapshot
     blogPostId=inserted.rows[0].id;
     const hidden=await unpublishPost({postId:blogPostId,actorId:'ci-blog-admin',reason:'CI lifecycle test'});
     assert.equal(hidden.status,'hidden','unpublish must immediately hide a public post');
+    assert.equal(await getPublishedBlogPost(blogPostId),null,'hidden posts must not be exposed by ID');
+    assert.equal(await getPublishedBlogPost(slug),null,'hidden posts must not be exposed by slug');
     const resubmitted=await requestRepublishPost({postId:blogPostId,actorId:'ci-republisher'});
     assert.equal(resubmitted.status,'pending','republish must return the hidden post to approval queue');
     await assert.rejects(approvePost(blogPostId,'ci-republisher'),/自分で承認|編集した管理者/);
     const published=await approvePost(blogPostId,'ci-independent-approver');
     assert.equal(published.status,'published','an independent administrator can approve republishing');
+    assert.equal((await getPublishedBlogPost(blogPostId))?.id,blogPostId,'published articles must resolve by stable ID for the website detail route');
+    assert.equal((await getPublishedBlogPost(slug))?.id,blogPostId,'published articles must also resolve by slug');
 
     const incident = await createIncident({
       severity: 'high',
