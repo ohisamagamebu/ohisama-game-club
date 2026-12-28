@@ -1,6 +1,7 @@
 import 'dotenv/config';
 const required = ['DISCORD_TOKEN','DISCORD_APPLICATION_ID','DISCORD_GUILD_ID','DATABASE_URL','ADMIN_REVIEW_CHANNEL_ID','ADMIN_LOG_CHANNEL_ID','S3_ENDPOINT','S3_BUCKET','S3_ACCESS_KEY_ID','S3_SECRET_ACCESS_KEY','OTP_PEPPER'];
 for (const key of required) if (!process.env[key]) throw new Error('Missing required environment variable: ' + key);
+if (Buffer.byteLength(process.env.OTP_PEPPER || '') < 32) throw new Error('OTP_PEPPER must be at least 32 bytes.');
 const csv = value => (value || '').split(',').map(x => x.trim()).filter(Boolean);
 export const config = Object.freeze({
   discordToken:process.env.DISCORD_TOKEN, applicationId:process.env.DISCORD_APPLICATION_ID, guildId:process.env.DISCORD_GUILD_ID,
