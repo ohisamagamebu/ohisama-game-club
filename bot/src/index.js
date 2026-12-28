@@ -10,6 +10,7 @@ import {issueOtpChallenge,invalidateOtpChallenge,verifyOtpChallenge} from './ser
 import {grantRecoveryProxy,hasProxyPermission,listProxyDelegations,revokeProxyDelegation} from './services/delegations.js';
 import {approveRecoveryTask,assignRecoveryTask,completeRecoveryTask,createIncident,createRecoveryTask,getRecoveryReport,listIncidents,listRecoveryTaskAssignments,listRecoveryTasks,processRecoveryTaskDeadlines,testRecoveryTask,updateIncident,updateRecoveryTask} from './services/recovery.js';
 import {createAutomaticBackup,createManualBackup,expireOldBackups,listBackups,previewBackupRestore,verifyBackup} from './services/backups.js';
+import {createWebsiteMember,listWebsiteMembers,setWebsiteMemberActive,updateWebsiteMember} from './services/members.js';
 
 const client=new Client({intents:[GatewayIntentBits.Guilds,GatewayIntentBits.GuildMembers]});
 const app=express();
@@ -28,6 +29,16 @@ app.get('/health',async(_req,res)=>{
     return res.json({status:'ok',bot:'online',database:'connected'});
   }catch{
     return res.status(503).json({status:'degraded',bot:botOnline?'online':'offline',database:'disconnected'});
+  }
+});
+app.get('/api/members',async(_req,res)=>{
+  try{
+    const items=await listWebsiteMembers();
+    res.setHeader('Cache-Control','no-store');
+    return res.json({items});
+  }catch(error){
+    console.error('[members api]',error);
+    return res.status(500).json({error:'メンバー一覧を取得できませんでした。'});
   }
 });
 app.get('/api/blogs',async(req,res)=>{
