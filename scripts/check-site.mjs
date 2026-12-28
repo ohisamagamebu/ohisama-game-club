@@ -18,7 +18,10 @@ const checks = [
   ['session-scoped visitor token', js.includes("sessionStorage.getItem('ohisama-blog-view-session')")],
   ['member directory API integration', js.includes("fetch(blogApiBase+'/api/members'")],
   ['dynamic member profile page', memberProfile.includes('data-page="member-profile"') && memberProfile.includes('site.js?v=')],
-  ['dynamic member profile links', js.includes("member/profile/?id=")]
+  ['dynamic member profile links', js.includes("member/profile/?id=")],
+  ['external dynamic URLs are restricted to HTTPS', js.includes("parsed.protocol === 'https:' && !parsed.username && !parsed.password")],
+  ['member social links use HTTPS URL validation', js.includes('externalHttpsUrl(m.x)') && js.includes('externalHttpsUrl(m.youtube)')],
+  ['sponsor links use HTTPS URL validation', js.includes('externalHttpsUrl(p.url)')]
 ];
 
 for (const [name, passed] of checks) {
