@@ -327,7 +327,7 @@ export async function addDraftImage(env, input) {
           (actor_discord_id, action, target_type, target_id, before_state, after_state, success)
         VALUES
           (${actorId}, 'blog.draft_image_add', 'blog_post', ${postId},
-           '{"imageCountBefore":"unknown"}'::jsonb,
+           ${JSON.stringify({ imageCount: beforeCount })}::jsonb,
            ${JSON.stringify({ addedPosition: position })}::jsonb, true)
       `;
       const counts = await tx.sql`
