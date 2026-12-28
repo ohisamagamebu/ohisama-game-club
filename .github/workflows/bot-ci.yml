@@ -4,6 +4,7 @@ on:
     branches: [feature/discord-blog-system]
     paths:
       - "bot/**"
+      - "scripts/check-deployment-docs.mjs"
       - ".github/workflows/bot-ci.yml"
   pull_request:
     paths:
