@@ -21,7 +21,12 @@ const cleanHttpsUrl = (value, field, allowedHosts) => {
 
 async function assertMemberWritesEnabled(db) {
   const stop = await db.query("SELECT value FROM system_settings WHERE key='emergency_stop' FOR SHARE");
-  if (stop.rows[0]?.value?.enabled === true) {
+  const setting = stop.rows[0]?.value;
+  // Fail closed when the emergency-stop control is missing or malformed.
+  if (!setting || typeof setting !== 'object' || typeof setting.enabled !== 'boolean') {
+    throw new Error('緊急停止設定を確認できないため、安全のためメンバー管理を停止しました。');
+  }
+  if (setting.enabled) {
     throw new Error('緊急停止中はメンバー管理を実行できません。');
   }
 }
