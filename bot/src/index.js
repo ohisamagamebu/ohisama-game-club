@@ -940,7 +940,7 @@ client.on(Events.InteractionCreate,async i=>{
         const post=await approvePost(payload.postId,i.user.id);
         const channel=await client.channels.fetch(payload.channelId).catch(()=>null);
         const message=channel?.messages?.fetch?await channel.messages.fetch(payload.messageId).catch(()=>null):null;
-        if(message)await message.edit({content:post.status==='scheduled'?'承認済み・予約投稿に登録しました':'承認・公開済み',embeds:message.embeds,components:[]});
+        if(message)await message.edit({content:post.status==='scheduled'?'承認済み・予約投稿に登録しました':'承認・公開済み',embeds:message.embeds,components:[]}).catch(console.error);
         const author=await client.users.fetch(post.author_discord_id).catch(()=>null);
         await author?.send(post.status==='scheduled'?'ブログ「'+post.title+'」が承認され、'+new Date(post.scheduled_at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})+' に公開予約されました！':'ブログ「'+post.title+'」が承認され、公開されました！').catch(()=>{});
         await adminLog((post.status==='scheduled'?'BLOG SCHEDULED: ':'BLOG APPROVED: ')+post.id+' by '+i.user.id);
@@ -950,7 +950,7 @@ client.on(Events.InteractionCreate,async i=>{
         const post=await rejectPost(payload.postId,i.user.id,payload.reason);
         const channel=await client.channels.fetch(payload.channelId).catch(()=>null);
         const message=payload.messageId&&channel?.messages?.fetch?await channel.messages.fetch(payload.messageId).catch(()=>null):null;
-        if(message)await message.edit({content:'却下済み：'+payload.reason,embeds:message.embeds,components:[],allowedMentions:{parse:[]}});
+        if(message)await message.edit({content:'却下済み：'+payload.reason,embeds:message.embeds,components:[],allowedMentions:{parse:[]}}).catch(console.error);
         const author=await client.users.fetch(post.author_discord_id).catch(()=>null);
         await author?.send('ブログ「'+post.title+'」は却下されました。理由：'+payload.reason).catch(()=>{});
         await adminLog('BLOG REJECTED: '+post.id+' by '+i.user.id);
