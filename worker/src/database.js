@@ -69,3 +69,51 @@ export async function getPublicBlog(env, identifier) {
   `.collect();
   return rows[0] ?? null;
 }
+
+
+function isVisitorToken(value) {
+  return typeof value === "string" &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+}
+
+async function visitorHash(token, pepper) {
+  if (typeof pepper !== "string" || pepper.length < 32) {
+    throw new Error("OTP_PEPPER is not configured securely.");
+  }
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(pepper),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  const digest = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(token));
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+export async function recordPublicBlogView(env, identifier, token) {
+  if (!isVisitorToken(token)) throw new Error("INVALID_VISITOR_TOKEN");
+  const hash = await visitorHash(token, env.OTP_PEPPER);
+  const db = database(env);
+  const rows = await db.sql`
+    WITH target AS (
+      SELECT id FROM blog_posts
+      WHERE (slug = ${identifier} OR id::text = ${identifier})
+        AND status = 'published' AND published_at <= NOW()
+      LIMIT 1
+    ), inserted AS (
+      INSERT INTO view_events(post_id, visitor_hash, viewed_on)
+      SELECT id, ${hash}, CURRENT_DATE FROM target
+      ON CONFLICT(post_id, visitor_hash, viewed_on) DO NOTHING
+      RETURNING post_id
+    ), updated AS (
+      UPDATE blog_posts p SET view_count = p.view_count + 1
+      FROM inserted WHERE p.id = inserted.post_id
+      RETURNING p.view_count
+    )
+    SELECT EXISTS(SELECT 1 FROM target) AS found,
+           EXISTS(SELECT 1 FROM inserted) AS counted,
+           (SELECT view_count FROM updated LIMIT 1) AS "viewCount"
+  `.collect();
+  return rows[0] ?? { found: false, counted: false, viewCount: null };
+}
