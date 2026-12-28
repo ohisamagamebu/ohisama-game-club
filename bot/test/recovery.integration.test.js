@@ -8,6 +8,7 @@ test('incident-linked recovery workflow enforces independent review and snapshot
   const { pool } = await import('../src/db.js');
   const { approvePost, requestRepublishPost, unpublishPost } = await import('../src/services/blog.js');
   const { getPublishedBlogPost, listPublishedBlogStats, recordPublishedBlogView } = await import('../src/services/blog-public.js');
+  const { createWebsiteMember, listWebsiteMembers, setWebsiteMemberActive, updateWebsiteMember } = await import('../src/services/members.js');
   const {
     approveRecoveryTask, assignRecoveryTask, completeRecoveryTask, createIncident, createRecoveryTask,
     getRecoveryReport, listRecoveryTaskAssignments, testRecoveryTask, updateIncident, updateRecoveryTask
@@ -15,7 +16,25 @@ test('incident-linked recovery workflow enforces independent review and snapshot
   let incidentId = null;
   let taskId = null;
   let blogPostId = null;
+  let websiteMemberId = null;
   try {
+    const createdMember = await createWebsiteMember({
+      actorId: 'ci-member-admin',
+      fields: { name: 'CI member profile', nickname: 'CI', icon: '☀️', games: 'CI game', bio: 'CI profile bio' }
+    });
+    websiteMemberId = createdMember.id;
+    assert.match(websiteMemberId, /^member-[a-f0-9]{12}$/);
+    assert.ok((await listWebsiteMembers()).some(member => member.id === websiteMemberId));
+    const editedMember = await updateWebsiteMember({
+      memberId: websiteMemberId, actorId: 'ci-member-admin', fields: { name: 'CI member profile updated' }
+    });
+    assert.equal(editedMember.name, 'CI member profile updated');
+    assert.equal(editedMember.games, 'CI game', 'omitted profile fields must remain unchanged');
+    await setWebsiteMemberActive({ memberId: websiteMemberId, active: false, actorId: 'ci-member-admin' });
+    assert.ok(!(await listWebsiteMembers()).some(member => member.id === websiteMemberId), 'inactive members must not appear in public directory');
+    assert.ok((await listWebsiteMembers({ includeInactive: true })).some(member => member.id === websiteMemberId && !member.active));
+    await setWebsiteMemberActive({ memberId: websiteMemberId, active: true, actorId: 'ci-member-admin' });
+
     const slug='ci-blog-lifecycle-'+randomUUID();
     const inserted=await pool.query(
       "INSERT INTO blog_posts(slug,author_discord_id,author_name,title,body_markdown,status,published_at,is_official) VALUES($1,'ci-blog-author','CI author','CI blog lifecycle','CI blog body','published',NOW(),false) RETURNING id",
@@ -164,6 +183,10 @@ test('incident-linked recovery workflow enforces independent review and snapshot
       await pool.query('DELETE FROM development_tasks WHERE id=$1', [taskId]);
     }
     if (incidentId) await pool.query('DELETE FROM incidents WHERE id=$1', [incidentId]);
+    if (websiteMemberId) {
+      await pool.query("DELETE FROM audit_logs WHERE target_type='website_member' AND target_id=$1",[websiteMemberId]);
+      await pool.query('DELETE FROM website_members WHERE id=$1',[websiteMemberId]);
+    }
     await pool.end();
   }
 });
