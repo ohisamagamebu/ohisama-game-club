@@ -396,7 +396,7 @@ async function handleDiscordInteraction(request, env, ctx) {
   }
 
 
-  const recoveryCommands = new Set(["incident-create","incident-update","incident-list","recovery-report","recovery-task-create","recovery-task-assign","recovery-task-list","recovery-task-history","recovery-task-update","recovery-task-complete","recovery-task-test","recovery-task-approve","emergency-stop","emergency-status","recovery-progress","proxy-admin-grant","proxy-admin-list","proxy-admin-revoke","audit-recent","emergency-resume-request","member-list","member-create","member-edit","member-status"]);
+  const recoveryCommands = new Set(["incident-create","incident-update","incident-list","recovery-report","recovery-task-create","recovery-task-assign","recovery-task-list","recovery-task-history","recovery-task-update","recovery-task-complete","recovery-task-test","recovery-task-approve","emergency-stop","emergency-status","recovery-progress","proxy-admin-grant","proxy-admin-list","proxy-admin-revoke","audit-recent","emergency-resume-request","member-list","member-create","member-edit","member-status","blog-unpublish","blog-republish","blog-edit"]);
   if (interaction.type === 2 && recoveryCommands.has(interaction.data?.name)) {
     const user = interaction.member?.user || interaction.user;
     if (!user?.id) return json({type:4,data:{content:"Discordユーザー情報を確認できませんでした。",flags:64}});
@@ -405,7 +405,7 @@ async function handleDiscordInteraction(request, env, ctx) {
     const options=Array.isArray(interaction.data.options)?interaction.data.options:[];
     const value=name=>options.find(option=>option.name===name)?.value;
     const userValue=name=>{const id=value(name);return id?(interaction.data.resolved?.users?.[id]?.id||id):null;};
-    const adminCommands=new Set(["incident-create","incident-update","recovery-report","recovery-task-create","recovery-task-assign","recovery-task-approve","emergency-stop","emergency-status","proxy-admin-grant","proxy-admin-list","proxy-admin-revoke","audit-recent","emergency-resume-request","member-list","member-create","member-edit","member-status"]);
+    const adminCommands=new Set(["incident-create","incident-update","recovery-report","recovery-task-create","recovery-task-assign","recovery-task-approve","emergency-stop","emergency-status","proxy-admin-grant","proxy-admin-list","proxy-admin-revoke","audit-recent","emergency-resume-request","member-list","member-create","member-edit","member-status","blog-unpublish","blog-republish","blog-edit"]);
     if(adminCommands.has(command)&&!isAdministratorInteraction(interaction,env)) return json({type:4,data:{content:"管理者専用機能です。",flags:64}});
     if(command==="recovery-task-approve") return startBlogApprovalOtp(env,interaction,ctx,"admin_recovery_task_approve",{taskId:value("task-id")});
     if(command==="proxy-admin-grant") {
@@ -418,6 +418,10 @@ async function handleDiscordInteraction(request, env, ctx) {
     if(command==="member-create") return startBlogApprovalOtp(env,interaction,ctx,"admin_member_create",{fields:{name:value("name"),nickname:value("nickname"),icon:value("icon"),games:value("games"),hobbies:value("hobbies"),skills:value("skills"),bio:value("bio"),xUrl:value("x-url"),youtubeUrl:value("youtube-url")}});
     if(command==="member-edit") return startBlogApprovalOtp(env,interaction,ctx,"admin_member_edit",{memberId:value("member-id"),fields:{name:value("name"),nickname:value("nickname"),icon:value("icon"),games:value("games"),hobbies:value("hobbies"),skills:value("skills"),bio:value("bio"),xUrl:value("x-url"),youtubeUrl:value("youtube-url")}});
     if(command==="member-status") return startBlogApprovalOtp(env,interaction,ctx,"admin_member_status",{memberId:value("member-id"),active:value("active")});
+    if(command==="blog-unpublish") return startBlogApprovalOtp(env,interaction,ctx,"admin_blog_unpublish",{postId:value("post-id"),reason:value("reason")});
+    if(command==="blog-republish") return startBlogApprovalOtp(env,interaction,ctx,"admin_blog_republish",{postId:value("post-id")});
+    if(command==="blog-edit") return startBlogApprovalOtp(env,interaction,ctx,"admin_blog_edit",{postId:value("post-id"),title:value("title"),body:[value("body1"),value("body2"),value("body3")].filter(Boolean).join("\n\n")});
+
 
 
     const task=(async()=>{
@@ -700,6 +704,23 @@ async function handleDiscordInteraction(request, env, ctx) {
             } else if (verification.action === "admin_member_status") {
               const member = await setWebsiteMemberActiveWorker(env,{memberId:payload.memberId,active:payload.active,actorId:userId});
               content = "本人確認が完了し、公開状態を"+(member.active?"公開":"非公開")+"に変更しました。\n"+member.name+" ("+member.id+")";
+            } else if (verification.action === "admin_blog_unpublish") {
+              const post = await unpublishPostWorker(env,{postId:payload.postId,actorId:userId,reason:payload.reason});
+              content = "本人確認が完了し、ブログを非公開にしました。\n"+post.title;
+            } else if (verification.action === "admin_blog_republish") {
+              const post = await requestRepublishPostWorker(env,{postId:payload.postId,actorId:userId});
+              const review = await getBlogReviewData(env,post.id);
+              if(review) {
+                try { await sendBlogReviewMessage(env,review); await completeBlogReviewNotification(env,post.id); } catch {}
+              }
+              content = "本人確認が完了し、再公開審査を申請しました。\n"+post.title+" / 写真 "+post.imageCount+"枚";
+            } else if (verification.action === "admin_blog_edit") {
+              const post = await editPostForReapprovalWorker(env,{postId:payload.postId,actorId:userId,title:payload.title,body:payload.body});
+              const review = await getBlogReviewData(env,post.id);
+              if(review) {
+                try { await sendBlogReviewMessage(env,review); await completeBlogReviewNotification(env,post.id); } catch {}
+              }
+              content = "本人確認が完了し、記事を編集して再承認へ申請しました。\n"+post.title+" / 写真 "+post.imageCount+"枚";
             } else if (verification.action === "admin_emergency_release_approve" || verification.action === "admin_emergency_release_reject") {
               const result = await decideEmergencyReleaseWorker(env,payload.requestId,userId,payload.decision);
               if (["approved","rejected","expired"].includes(result.status)) await editEmergencyReleaseCard(env,payload.channelId,payload.messageId,result.status).catch(()=>{});
