@@ -93,10 +93,23 @@ async function writeAudit(client, { actorId, action, targetId, beforeState, afte
   );
 }
 
+function normalizeSchedule(value) {
+  if (!value) return null;
+  const raw = String(value).trim();
+  if (!/(Z|[+-]\\d{2}:?\\d{2})$/i.test(raw)) throw new Error('予約日時はタイムゾーン付きISO 8601形式で入力してください（例: 2027-01-10T12:00:00+09:00）。');
+  const date = new Date(raw);
+  if (!Number.isFinite(date.getTime()) || date.getTime() < Date.now() + 5 * 60 * 1000) {
+    throw new Error('予約日時は現在から5分以上先に設定してください。');
+  }
+  if (date.getTime() > Date.now() + 365 * 24 * 60 * 60 * 1000) throw new Error('予約日時は1年以内に設定してください。');
+  return date.toISOString();
+}
+
 export async function submitPost(input) {
   const title = String(input.title || '').trim();
   const body = String(input.body || '').trim();
   const attachments = input.attachments || [];
+  const scheduledAt = normalizeSchedule(input.scheduledAt);
   if (!title || title.length > 100) throw new Error('タイトルは1〜100文字で入力してください。');
   if (!body || body.length > 10000) throw new Error('本文は1〜10,000文字で入力してください。');
   if (!Array.isArray(attachments) || attachments.length > 10) throw new Error('写真は10枚までです。');
@@ -109,8 +122,8 @@ export async function submitPost(input) {
     await client.query('BEGIN');
     await assertWritesEnabled(client);
     await client.query(
-      "INSERT INTO blog_posts (id,slug,author_discord_id,author_name,title,body_markdown,status,is_official) VALUES ($1,$1,$2,$3,$4,$5,'pending',$6)",
-      [id, input.actorId, input.authorName, title, body, input.isOfficial === true]
+      "INSERT INTO blog_posts (id,slug,author_discord_id,author_name,title,body_markdown,status,is_official,scheduled_at) VALUES ($1,$1,$2,$3,$4,$5,'pending',$6,$7)",
+      [id, input.actorId, input.authorName, title, body, input.isOfficial === true, scheduledAt]
     );
     for (let i = 0; i < attachments.length; i++) {
       const image = await uploadImage(attachments[i], id, i);
@@ -125,7 +138,7 @@ export async function submitPost(input) {
       action: 'blog.submit',
       targetId: id,
       beforeState: { status: 'none' },
-      afterState: { title, status: 'pending', imageCount: images.length, official: input.isOfficial === true }
+      afterState: { title, status: 'pending', imageCount: images.length, official: input.isOfficial === true, scheduledAt }
     });
     await client.query('COMMIT');
     committed = true;
@@ -204,7 +217,8 @@ export async function updateDraft({postId,actorId,title,body}) {
   finally{client.release();}
 }
 
-export async function submitDraftForApproval({postId,actorId}) {
+export async function submitDraftForApproval({postId,actorId,scheduledAt}) {
+  const normalizedSchedule = normalizeSchedule(scheduledAt);
   const client=await pool.connect();
   try{
     await client.query('BEGIN');
@@ -213,7 +227,7 @@ export async function submitDraftForApproval({postId,actorId}) {
     const draft=found.rows[0];
     if(!draft) throw new Error('自分の下書きが見つかりません。記事IDと状態を確認してください。');
     if(!draft.title.trim()||!draft.body_markdown.trim()) throw new Error('タイトルと本文を入力した下書きのみ申請できます。');
-    const updated=await client.query("UPDATE blog_posts SET status='pending',updated_at=NOW() WHERE id=$1 RETURNING *",[postId]);
+    const updated=await client.query("UPDATE blog_posts SET status='pending',scheduled_at=$2,updated_at=NOW() WHERE id=$1 RETURNING *",[postId,normalizedSchedule]);
     await writeAudit(client,{actorId,action:'blog.draft_submit',targetId:postId,beforeState:{status:'draft'},afterState:{status:'pending'}});
     const images=await client.query('SELECT COUNT(*)::int AS count FROM blog_images WHERE post_id=$1',[postId]);
     await client.query('COMMIT');
