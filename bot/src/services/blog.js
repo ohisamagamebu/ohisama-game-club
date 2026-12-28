@@ -147,6 +147,71 @@ export async function submitPost(input) {
   }
 }
 
+
+/**
+ * Discordで下書きを保存する。添付画像も通常投稿と同じ検証・保管処理を通す。
+ */
+export async function saveDraft({ actorId, authorName, title, body, attachments = [] }) {
+  const cleanTitle=String(title||'').trim(), cleanBody=String(body||'').trim();
+  if(!cleanTitle||cleanTitle.length>100) throw new Error('タイトルは1〜100文字で入力してください。');
+  if(!cleanBody||cleanBody.length>10000) throw new Error('本文は1〜10,000文字で入力してください。');
+  if(!Array.isArray(attachments)||attachments.length>10) throw new Error('写真は10枚までです。');
+  const id=randomUUID(),client=await pool.connect(),images=[];
+  let committed=false;
+  try{
+    await client.query('BEGIN');
+    await assertWritesEnabled(client);
+    await client.query(
+      "INSERT INTO blog_posts (id,slug,author_discord_id,author_name,title,body_markdown,status,is_official) VALUES ($1,$1,$2,$3,$4,$5,'draft',false)",
+      [id,actorId,authorName,cleanTitle,cleanBody]
+    );
+    for(let i=0;i<attachments.length;i++){
+      const image=await uploadImage(attachments[i],id,i); images.push(image);
+      await client.query(
+        'INSERT INTO blog_images (post_id,object_key,public_url,content_type,byte_size,position) VALUES ($1,$2,$3,$4,$5,$6)',
+        [id,image.key,image.url,image.contentType,image.size,image.position]
+      );
+    }
+    await writeAudit(client,{actorId,action:'blog.draft_save',targetId:id,beforeState:{status:'none'},afterState:{title:cleanTitle,status:'draft',imageCount:images.length}});
+    await client.query('COMMIT'); committed=true;
+    return {id,title:cleanTitle,imageCount:images.length};
+  }catch(error){
+    if(!committed){
+      const rolledBack=await client.query('ROLLBACK').then(()=>true).catch(()=>false);
+      if(rolledBack) await Promise.allSettled(images.map(image=>s3.send(new DeleteObjectCommand({Bucket:config.s3Bucket,Key:image.key}))));
+    }
+    throw error;
+  }finally{client.release();}
+}
+
+export async function submitDraftForApproval({postId,actorId}) {
+  const client=await pool.connect();
+  try{
+    await client.query('BEGIN');
+    await assertWritesEnabled(client);
+    const found=await client.query("SELECT * FROM blog_posts WHERE id=$1 AND author_discord_id=$2 AND status='draft' FOR UPDATE",[postId,actorId]);
+    const draft=found.rows[0];
+    if(!draft) throw new Error('自分の下書きが見つかりません。記事IDと状態を確認してください。');
+    if(!draft.title.trim()||!draft.body_markdown.trim()) throw new Error('タイトルと本文を入力した下書きのみ申請できます。');
+    const updated=await client.query("UPDATE blog_posts SET status='pending',updated_at=NOW() WHERE id=$1 RETURNING *",[postId]);
+    await writeAudit(client,{actorId,action:'blog.draft_submit',targetId:postId,beforeState:{status:'draft'},afterState:{status:'pending'}});
+    const images=await client.query('SELECT COUNT(*)::int AS count FROM blog_images WHERE post_id=$1',[postId]);
+    await client.query('COMMIT');
+    return {...updated.rows[0],imageCount:images.rows[0].count};
+  }catch(error){await client.query('ROLLBACK').catch(()=>{});throw error;}
+  finally{client.release();}
+}
+
+export async function listMyDrafts(actorId,limit=10,offset=0) {
+  const safeLimit=Math.max(1,Math.min(20,Number(limit)||10));
+  const safeOffset=Math.max(0,Math.min(1000000,Number(offset)||0));
+  const result=await pool.query(
+    "SELECT id,title,updated_at,(SELECT COUNT(*)::int FROM blog_images i WHERE i.post_id=p.id) AS image_count FROM blog_posts p WHERE author_discord_id=$1 AND status='draft' ORDER BY updated_at DESC LIMIT $2 OFFSET $3",
+    [actorId,safeLimit,safeOffset]
+  );
+  return result.rows;
+}
+
 async function transitionPendingPost({ postId, actorId, action, reason }) {
   const client = await pool.connect();
   try {
