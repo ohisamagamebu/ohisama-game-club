@@ -2,6 +2,7 @@ import fs from 'node:fs';
 
 const html = fs.readFileSync('blog/index.html', 'utf8');
 const js = fs.readFileSync('assets/js/site.js', 'utf8');
+const memberProfile = fs.readFileSync('member/profile/index.html', 'utf8');
 
 const checks = [
   ['blog archive load-more button', html.includes('id="blog-load-more"')],
@@ -14,7 +15,10 @@ const checks = [
   ['blog API offset loading', js.includes("'/api/blogs?limit=50&offset='+blogs.length")],
   ['blog archive load-more async handler', js.includes("addEventListener('click',async()=>")],
   ['anonymous blog view tracking', js.includes("'/api/blogs/'+encodeURIComponent(identifier)+'/view")],
-  ['session-scoped visitor token', js.includes("sessionStorage.getItem('ohisama-blog-view-session')")]
+  ['session-scoped visitor token', js.includes("sessionStorage.getItem('ohisama-blog-view-session')")],
+  ['member directory API integration', js.includes("fetch(blogApiBase+'/api/members'")],
+  ['dynamic member profile page', memberProfile.includes('data-page="member-profile"') && memberProfile.includes('site.js?v=')],
+  ['dynamic member profile links', js.includes("member/profile/?id=")]
 ];
 
 for (const [name, passed] of checks) {
