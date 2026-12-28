@@ -189,3 +189,51 @@ export async function rejectPost(postId, approverId, reason) {
   if (cleanReason.length > 1000) throw new Error('却下理由は1,000文字以内で入力してください。');
   return transitionPendingPost({ postId, actorId: approverId, action: 'reject', reason: cleanReason });
 }
+
+
+/**
+ * 管理者による記事修正。公開済み記事を即時上書きせず、必ず再承認待ちへ戻す。
+ * 既存画像は保持し、変更前後の本文をバージョン履歴へ保存する。
+ */
+export async function editPostForReapproval({ postId, actorId, title, body }) {
+  const cleanTitle = String(title || '').trim();
+  const cleanBody = String(body || '').trim();
+  if (!cleanTitle || cleanTitle.length > 100) throw new Error('タイトルは1〜100文字で入力してください。');
+  if (!cleanBody || cleanBody.length > 10000) throw new Error('本文は1〜10,000文字で入力してください。');
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await assertWritesEnabled(client);
+    const found = await client.query('SELECT * FROM blog_posts WHERE id=$1 FOR UPDATE', [postId]);
+    const before = found.rows[0];
+    if (!before) throw new Error('指定された記事が見つかりません。');
+    if (!['published','rejected','hidden'].includes(before.status)) {
+      throw new Error('編集できるのは公開済み・却下済み・非公開の記事です。承認待ち記事は処理完了後に編集してください。');
+    }
+    const beforeState = {
+      title: before.title, body: before.body_markdown, status: before.status,
+      publishedAt: before.published_at, approvedBy: before.approved_by_discord_id
+    };
+    const afterState = { title: cleanTitle, body: cleanBody, status: 'pending', publishedAt: null, approvedBy: null };
+    await client.query(
+      'INSERT INTO blog_post_versions (post_id,editor_discord_id,reason,before_state,after_state) VALUES ($1,$2,$3,$4::jsonb,$5::jsonb)',
+      [postId, actorId, '管理者編集。公開前に再承認が必要', JSON.stringify(beforeState), JSON.stringify(afterState)]
+    );
+    const updated = await client.query(
+      "UPDATE blog_posts SET title=$2,body_markdown=$3,status='pending',published_at=NULL,approved_by_discord_id=NULL,rejection_reason=NULL,updated_at=NOW() WHERE id=$1 RETURNING *",
+      [postId, cleanTitle, cleanBody]
+    );
+    await writeAudit(client, {
+      actorId, action: 'blog.edit_resubmit', targetId: postId,
+      beforeState: { title: before.title, status: before.status },
+      afterState: { title: cleanTitle, status: 'pending', requiresApproval: true }
+    });
+    await client.query('COMMIT');
+    return { ...updated.rows[0], imageCount: (await pool.query('SELECT COUNT(*)::int AS count FROM blog_images WHERE post_id=$1',[postId])).rows[0].count };
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+}
