@@ -34,7 +34,7 @@ function cloudinaryConfig(env) {
     throw new Error("CLOUDINARY_NOT_CONFIGURED");
   }
   if (!/^[a-zA-Z0-9_-]{1,100}$/.test(cloudName) || !/^\d{1,30}$/.test(apiKey)) {
-    throw new Error("CLOUDINARY_CONFIGURATION_INVALID");
+  if (!/^[a-zA-Z0-9_-]{1,100}$/.test(cloudName) || !/^\d{1,30}$/.test(apiKey)) {
   }
   return { cloudName, apiKey, apiSecret };
 }
