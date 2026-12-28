@@ -447,7 +447,7 @@ export async function removeDraftImage(env, input) {
 function normalizeWorkerSchedule(value) {
   if (!value) return null;
   const raw = String(value).trim();
-  if (!/(Z|[+-]\\d{2}:?\\d{2})$/i.test(raw)) {
+  if (!/(Z|[+-]\d{2}:?\d{2})$/i.test(raw)) {
     throw new Error("予約日時はタイムゾーン付きISO 8601形式で入力してください。");
   }
   const date = new Date(raw);
