@@ -10,6 +10,7 @@ test('incident-linked recovery workflow enforces independent review and snapshot
   const { getPublishedBlogPost, listPublishedBlogStats, recordPublishedBlogView } = await import('../src/services/blog-public.js');
   const { createWebsiteMember, listWebsiteMembers, setWebsiteMemberActive, updateWebsiteMember } = await import('../src/services/members.js');
   const { issueOtpChallenge, verifyOtpChallenge } = await import('../src/services/otp.js');
+  const { grantRecoveryProxy } = await import('../src/services/delegations.js');
   const {
     approveRecoveryTask, assignRecoveryTask, completeRecoveryTask, createIncident, createRecoveryTask,
     getRecoveryReport, listRecoveryTaskAssignments, testRecoveryTask, updateIncident, updateRecoveryTask
@@ -52,6 +53,10 @@ test('incident-linked recovery workflow enforces independent review and snapshot
       await pool.query("UPDATE system_settings SET value=$1::jsonb WHERE key='emergency_stop'", [JSON.stringify({ ...(stopSetting?.value || {}), enabled: true })]);
       await assert.rejects(
         setWebsiteMemberActive({ memberId: websiteMemberId, active: false, actorId: 'ci-member-admin' }),
+        /緊急停止中/
+      );
+      await assert.rejects(
+        grantRecoveryProxy({ userId: 'ci-proxy-user', grantedBy: 'ci-member-admin', hours: 2, scope: 'tasks' }),
         /緊急停止中/
       );
     } finally {
