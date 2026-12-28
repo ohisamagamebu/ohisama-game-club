@@ -98,7 +98,7 @@ async function createEmergencyReleaseRequest(actorId,reason){
   const db=await pool.connect();
   try{
     await db.query('BEGIN');
-    const stop=await db.query("SELECT value FROM system_settings WHERE key='emergency_stop' FOR SHARE");
+    const stop=await db.query("SELECT value FROM system_settings WHERE key='emergency_stop' FOR UPDATE");
     if(stop.rows[0]?.value?.enabled!==true) throw new Error('緊急停止は有効になっていません。');
     const existing=await db.query(
       "SELECT * FROM approval_requests WHERE target_type='emergency_stop_release' AND target_id='emergency_stop' AND status='pending' AND expires_at>NOW() ORDER BY created_at DESC LIMIT 1"
