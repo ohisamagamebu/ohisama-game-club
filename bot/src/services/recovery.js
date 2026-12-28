@@ -263,7 +263,7 @@ export async function createIncident({ severity, summary, rootCause, impact, act
   } finally { db.release(); }
 }
 
-export async function updateIncident({ incidentId, actorId, status, rootCause, impact, prevention }) {
+export async function updateIncident({ incidentId, actorId, status, rootCause, impact, prevention, stoppedAt }) {
   if (!['open','monitoring','resolved'].includes(status)) throw new Error('障害状態が不正です。');
   const fields = {
     rootCause: String(rootCause || '').trim(),
@@ -273,19 +273,28 @@ export async function updateIncident({ incidentId, actorId, status, rootCause, i
   if (!fields.rootCause || fields.rootCause.length > 2000 || !fields.impact || fields.impact.length > 2000 || !fields.prevention || fields.prevention.length > 2000) {
     throw new Error('原因・影響範囲・再発防止策を各2,000文字以内で入力してください。');
   }
+  let parsedStoppedAt = null;
+  if (stoppedAt) {
+    if (typeof stoppedAt !== 'string' || !/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(?::\\d{2}(?:\\.\\d{1,3})?)?(?:Z|[+-]\\d{2}:\\d{2})$/.test(stoppedAt) || !Number.isFinite(Date.parse(stoppedAt))) {
+      throw new Error('停止時刻はタイムゾーン付きISO 8601形式で入力してください。');
+    }
+    parsedStoppedAt = new Date(stoppedAt).toISOString();
+    if (Date.parse(parsedStoppedAt) > Date.now()) throw new Error('停止時刻に未来の日時は指定できません。');
+  }
   const db = await pool.connect();
   try {
     await db.query('BEGIN');
     const found = await db.query('SELECT * FROM incidents WHERE id=$1 FOR UPDATE', [incidentId]);
     const before = found.rows[0];
     if (!before) throw new Error('障害記録が見つかりません。');
+    if (status === 'resolved' && !(parsedStoppedAt || before.stopped_at)) throw new Error('解決済みにする前に実際の停止時刻を記録してください。');
     if (status === 'resolved' && before.status === 'monitoring' && before.monitoring_until && new Date(before.monitoring_until).getTime() > Date.now()) throw new Error('24時間の強化監視期間中は手動で解決済みにできません。監視完了後に自動で解決済みになります。');
     const result = await db.query(
-      `UPDATE incidents SET status=$2,root_cause=$3,impact=$4,prevention=$5,
+      `UPDATE incidents SET status=$2,root_cause=$3,impact=$4,prevention=$5,stopped_at=COALESCE($7::timestamptz,stopped_at),
        recovered_at=CASE WHEN $2='resolved' THEN COALESCE(recovered_at,NOW()) ELSE NULL END,
        resolved_at=CASE WHEN $2='resolved' THEN COALESCE(resolved_at,NOW()) ELSE NULL END,
        updated_at=NOW(),details=COALESCE(details,'{}'::jsonb)||$6::jsonb WHERE id=$1 RETURNING *`,
-      [incidentId, status, fields.rootCause, fields.impact, fields.prevention, JSON.stringify(fields)]
+      [incidentId, status, fields.rootCause, fields.impact, fields.prevention, JSON.stringify(fields), parsedStoppedAt]
     );
     await db.query(
       "INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,before_state,after_state,success) VALUES($1,'incident.update','incident',$2,$3::jsonb,$4::jsonb,true)",
