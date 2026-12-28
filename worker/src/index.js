@@ -27,7 +27,19 @@ import {
   publishDueScheduledPosts,
   claimBlogReviewNotifications,
   completeBlogReviewNotification,
-  retryBlogReviewNotification
+  retryBlogReviewNotification,
+  createRecoveryTaskWorker,
+  assignRecoveryTaskWorker,
+  listRecoveryTasksWorker,
+  listRecoveryTaskHistoryWorker,
+  updateRecoveryTaskWorker,
+  completeRecoveryTaskWorker,
+  testRecoveryTaskWorker,
+  approveRecoveryTaskWorker,
+  createIncidentWorker,
+  updateIncidentWorker,
+  listIncidentsWorker,
+  getRecoveryReportWorker,
 } from "./database.js";
 
 const MAX_CLOCK_SKEW_SECONDS = 5 * 60;
