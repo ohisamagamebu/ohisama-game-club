@@ -333,6 +333,22 @@ async function startEmergencyReleaseOtp(interaction,requestId,decision){
   return interaction.editReply({content:'本人確認コードをDMへ送信しました。5分以内に入力してください。コードは1時間に最大4回発行できます。',components:[row]});
 }
 
+async function startAdminActionOtp(interaction,action,payload){
+  await interaction.deferReply({ephemeral:true});
+  const challenge=await issueOtpChallenge({userId:interaction.user.id,action:'admin_'+action,payload});
+  try{
+    const user=await client.users.fetch(interaction.user.id);
+    await user.send('おひさまゲーム部 管理操作の本人確認コードです。\n\n確認コード：'+challenge.code+'\n有効期限：5分\n操作：'+action+'\nこのコードは誰にも共有しないでください。');
+  }catch{
+    await invalidateOtpChallenge(challenge.id,interaction.user.id);
+    return interaction.editReply('DMを受信できないため、操作を中断しました。DiscordのDM受信設定を確認してください。');
+  }
+  const row=new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId('otp:verify:'+challenge.id).setLabel('確認コードを入力').setStyle(ButtonStyle.Primary)
+  );
+  return interaction.editReply({content:'本人確認コードをDMへ送信しました。5分以内に入力してください。コードは1時間に最大4回発行できます。確認完了後に操作を実行します。',components:[row]});
+}
+
 async function processApprovalDeadlines(){
   const db=await pool.connect();
   let expired=[],reminders=[],emergencyReminder=null;
