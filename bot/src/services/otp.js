@@ -44,10 +44,26 @@ export async function issueOtpChallenge({ userId, action, payload }) {
 }
 
 export async function invalidateOtpChallenge(challengeId, userId) {
-  await pool.query(
-    'UPDATE otp_challenges SET invalidated_at=NOW() WHERE id=$1 AND discord_user_id=$2 AND completed_at IS NULL AND invalidated_at IS NULL',
-    [challengeId, userId]
-  );
+  const db = await pool.connect();
+  try {
+    await db.query('BEGIN');
+    const result = await db.query(
+      'UPDATE otp_challenges SET invalidated_at=NOW() WHERE id=$1 AND discord_user_id=$2 AND completed_at IS NULL AND invalidated_at IS NULL RETURNING id',
+      [challengeId, userId]
+    );
+    if (result.rows[0]) {
+      await db.query(
+        "INSERT INTO audit_logs (actor_discord_id,action,target_type,target_id,success,detail) VALUES ($1,'auth.otp_invalidated','otp_challenge',$2,true,'DM送信失敗または再発行により無効化')",
+        [userId, challengeId]
+      );
+    }
+    await db.query('COMMIT');
+  } catch (error) {
+    await db.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    db.release();
+  }
 }
 
 export async function verifyOtpChallenge({ challengeId, userId, code }) {
@@ -65,6 +81,10 @@ export async function verifyOtpChallenge({ challengeId, userId, code }) {
     }
     if (challenge.expired) {
       await db.query('UPDATE otp_challenges SET invalidated_at=NOW() WHERE id=$1', [challengeId]);
+      await db.query(
+        "INSERT INTO audit_logs (actor_discord_id,action,target_type,target_id,success,detail) VALUES ($1,'auth.otp_expired','otp_challenge',$2,true,'5分の有効期限切れ')",
+        [userId, challengeId]
+      );
       await db.query('COMMIT');
       return { ok: false, reason: '確認コードの有効期限（5分）が切れています。承認ボタンから再発行してください。' };
     }
