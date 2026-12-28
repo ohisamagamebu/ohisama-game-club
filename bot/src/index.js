@@ -273,10 +273,11 @@ client.on(Events.InteractionCreate,async i=>{
       const reason=i.options.getString('reason',true).trim();
       if(i.options.getBoolean('safety-confirmed')!==true) return i.editReply('安全確認が完了していないため、解除申請は作成できません。');
       const result=await createEmergencyReleaseRequest(i.user.id,reason);
-      if(!result.created) return i.editReply('すでに有効な解除申請があります。承認通知チャンネルを確認してください。');
       await sendEmergencyReleaseCard(result.request);
-      await adminLog('EMERGENCY RESUME REQUESTED: '+result.request.id+' by '+i.user.id);
-      return i.editReply('解除申請を送信しました。別の管理者1名の承認後に再開されます。申請期限は24時間です。');
+      if(result.created) await adminLog('EMERGENCY RESUME REQUESTED: '+result.request.id+' by '+i.user.id);
+      return i.editReply(result.created
+        ? '解除申請を送信しました。別の管理者1名の承認後に再開されます。申請期限は24時間です。'
+        : '有効な解除申請がすでにあるため、承認カードを再掲しました。別の管理者による確認を待っています。');
     }
     if(i.isChatInputCommand()&&i.commandName==='panel'){
       if(!isAdmin(i))return i.reply({content:'管理者専用機能です。',ephemeral:true});
