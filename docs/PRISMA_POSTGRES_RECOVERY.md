@@ -95,3 +95,22 @@ Cloudinary.
   website/Discord read-write flows.
 - Cloudinary image files are external to PostgreSQL and require a separate
   object-retention/recovery policy.
+
+
+## Optional Worker integration smoke test
+
+A manually triggered GitHub Actions workflow is available at Actions ->
+Prisma Postgres non-production smoke test. To use it:
+
+1. Create a dedicated, disposable Prisma Postgres test database. Never use the
+   production database for this workflow.
+2. Add its direct connection string as the repository Actions secret
+   `PRISMA_TEST_DATABASE_URL`.
+3. Run the workflow and type `TEST DATABASE` into the confirmation input.
+4. The workflow applies the repository migrations to that test database, then
+   runs read-only Worker queries for public members/blogs, member administration,
+   incidents, recovery tasks, and emergency-stop settings.
+
+The workflow does not create or modify user content. Applying migrations changes
+the test database schema, so it must remain a dedicated non-production database.
+This test is optional and cannot run until the secret is configured.
