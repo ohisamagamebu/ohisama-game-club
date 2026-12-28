@@ -123,20 +123,33 @@ test("daily blog view endpoint rejects malformed JSON", async () => {
 });
 
 
-test("blog-my-drafts command is routed to the private draft handler", async () => {
+test("blog-my-drafts is deferred immediately and completed through the interaction webhook", async () => {
   const pair = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
   const publicKey = hex(await crypto.subtle.exportKey("raw", pair.publicKey));
   const request = await signedRequest({
     type: 2,
+    application_id: "123456789012345678",
+    token: "test-interaction-token",
     data: { name: "blog-my-drafts" },
     member: { user: { id: "123456789012345678" } }
   }, pair);
-  const response = await worker.fetch(request, { DISCORD_PUBLIC_KEY: publicKey });
+  const tasks = [];
+  let webhookRequest;
+  const ctx = { waitUntil(promise) { tasks.push(promise); } };
+  const response = await worker.fetch(request, {
+    DISCORD_PUBLIC_KEY: publicKey,
+    DISCORD_API_FETCH: async (url, options) => {
+      webhookRequest = { url, options };
+      return new Response("{}", { status: 200 });
+    }
+  }, ctx);
   assert.equal(response.status, 200);
   const payload = await response.json();
-  assert.equal(payload.type, 4);
+  assert.equal(payload.type, 5);
   assert.equal(payload.data.flags, 64);
-  assert.match(payload.data.content, /下書き一覧を取得できませんでした|下書きはありません|あなたの下書き/);
+  await Promise.all(tasks);
+  assert.match(webhookRequest.url, /webhooks\\/123456789012345678\\/test-interaction-token\\/messages\\/@original$/);
+  assert.equal(webhookRequest.options.method, "PATCH");
 });
 
 test("unported blog commands are not falsely acknowledged as completed", async () => {
