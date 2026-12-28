@@ -157,3 +157,51 @@ export async function approveRecoveryTask({ taskId, actorId }) {
     throw error;
   } finally { db.release(); }
 }
+
+
+export async function processRecoveryTaskDeadlines() {
+  const db = await pool.connect();
+  const notices = [];
+  try {
+    await db.query('BEGIN');
+    const soon = await db.query(
+      `SELECT id,title,severity,due_at,assignees FROM development_tasks
+       WHERE status NOT IN ('approved','verified') AND due_at<=NOW()+INTERVAL '24 hours'
+         AND due_at>NOW() AND reminder_24h_at IS NULL
+       ORDER BY due_at ASC FOR UPDATE SKIP LOCKED LIMIT 30`
+    );
+    for (const task of soon.rows) {
+      await db.query('UPDATE development_tasks SET reminder_24h_at=NOW() WHERE id=$1', [task.id]);
+      notices.push({ type: 'due_soon', ...task });
+    }
+    const due = await db.query(
+      `SELECT id,title,severity,due_at,assignees FROM development_tasks
+       WHERE status NOT IN ('approved','verified') AND due_at<=NOW() AND due_notice_at IS NULL
+       ORDER BY due_at ASC FOR UPDATE SKIP LOCKED LIMIT 30`
+    );
+    for (const task of due.rows) {
+      await db.query('UPDATE development_tasks SET due_notice_at=NOW() WHERE id=$1', [task.id]);
+      notices.push({ type: 'overdue', ...task });
+    }
+    const escalated = await db.query(
+      `SELECT id,title,severity,due_at,assignees FROM development_tasks
+       WHERE status NOT IN ('approved','verified') AND due_at<=NOW()-INTERVAL '24 hours' AND escalated_at IS NULL
+       ORDER BY due_at ASC FOR UPDATE SKIP LOCKED LIMIT 30`
+    );
+    for (const task of escalated.rows) {
+      await db.query('UPDATE development_tasks SET escalated_at=NOW() WHERE id=$1', [task.id]);
+      notices.push({ type: 'escalated', ...task });
+    }
+    for (const notice of notices) {
+      await db.query(
+        "INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,after_state,success) VALUES(NULL,$1,'development_task',$2,$3::jsonb,true)",
+        ['recovery.task_deadline_' + notice.type, notice.id, JSON.stringify({ severity: notice.severity, dueAt: notice.due_at, assignees: notice.assignees })]
+      );
+    }
+    await db.query('COMMIT');
+    return notices;
+  } catch (error) {
+    await db.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally { db.release(); }
+}
