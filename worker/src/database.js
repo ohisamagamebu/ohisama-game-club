@@ -211,3 +211,54 @@ export async function saveBlogDraft(env, input) {
     throw error;
   }
 }
+
+
+export async function updateBlogDraft(env, input) {
+  const actorId = String(input?.actorId || "");
+  const postId = String(input?.postId || "").trim();
+  const title = String(input?.title || "").trim();
+  const body = String(input?.body || "").trim();
+  if (!/^\\d{5,25}$/.test(actorId)) throw new Error("INVALID_DISCORD_USER_ID");
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(postId)) {
+    throw new Error("下書きIDの形式が正しくありません。");
+  }
+  if (!title || title.length > 100) throw new Error("タイトルは1〜100文字で入力してください。");
+  if (!body || body.length > 10000) throw new Error("本文は1〜10,000文字で入力してください。");
+
+  const db = database(env);
+  return db.transaction(async tx => {
+    const settings = await tx.sql`
+      SELECT value FROM system_settings WHERE key = 'emergency_stop' FOR SHARE
+    `.collect();
+    const stop = settings[0]?.value;
+    if (!stop || typeof stop !== "object" || typeof stop.enabled !== "boolean") {
+      throw new Error("緊急停止設定を確認できないため、安全のため下書き編集を停止しました。");
+    }
+    if (stop.enabled) throw new Error("現在システムは緊急停止中です。下書き編集は停止されています。");
+
+    const found = await tx.sql`
+      SELECT title FROM blog_posts
+      WHERE id = ${postId}::uuid AND author_discord_id = ${actorId} AND status = 'draft'
+      FOR UPDATE
+    `.collect();
+    if (!found[0]) throw new Error("自分の下書きが見つかりません。記事IDと状態を確認してください。");
+
+    const updated = await tx.sql`
+      UPDATE blog_posts
+      SET title = ${title}, body_markdown = ${body}, updated_at = NOW()
+      WHERE id = ${postId}::uuid AND author_discord_id = ${actorId}
+      RETURNING id, title, updated_at AS "updatedAt"
+    `.collect();
+
+    await tx.sql.exec`
+      INSERT INTO audit_logs
+        (actor_discord_id, action, target_type, target_id, before_state, after_state, success)
+      VALUES
+        (${actorId}, 'blog.draft_edit', 'blog_post', ${postId},
+         ${JSON.stringify({ title: found[0].title })}::jsonb,
+         ${JSON.stringify({ title, status: "draft" })}::jsonb,
+         true)
+    `;
+    return updated[0];
+  });
+}
