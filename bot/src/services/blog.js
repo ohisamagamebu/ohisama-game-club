@@ -332,7 +332,7 @@ export async function publishDueScheduledPosts(batchSize = 10) {
       return [];
     }
     const due = await client.query(
-      "SELECT j.id AS job_id,p.id,p.title,p.author_discord_id FROM scheduled_jobs j JOIN blog_posts p ON p.id::text=j.target_id WHERE j.job_type='publish_blog' AND j.status='pending' AND j.run_at<=NOW() AND p.status='scheduled' AND p.scheduled_at<=NOW() ORDER BY j.run_at FOR UPDATE OF j,p SKIP LOCKED LIMIT $1",
+      "SELECT j.id AS job_id,p.id,p.title,p.author_discord_id FROM scheduled_jobs j JOIN blog_posts p ON p.id::text=j.target_id WHERE j.job_type='publish_blog' AND j.status='pending' AND j.run_at<=NOW() AND p.status='scheduled' AND p.scheduled_at<=NOW() ORDER BY j.run_at LIMIT $1 FOR UPDATE OF j,p SKIP LOCKED",
       [Math.max(1, Math.min(50, Number(batchSize) || 10))]
     );
     for (const item of due.rows) {
