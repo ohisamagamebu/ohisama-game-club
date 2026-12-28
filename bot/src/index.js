@@ -183,7 +183,11 @@ async function activateEmergencyStop(actorId,reason){
   try{
     await db.query('BEGIN');
     const current=await db.query("SELECT value FROM system_settings WHERE key='emergency_stop' FOR UPDATE");
-    if(current.rows[0]?.value?.enabled===true){
+    const setting=current.rows[0]?.value;
+    if(!setting||typeof setting!=='object'||typeof setting.enabled!=='boolean'){
+      throw new Error('緊急停止設定を確認できないため、停止状態を安全に切り替えられません。');
+    }
+    if(setting.enabled===true){
       await db.query('COMMIT');
       return false;
     }
@@ -193,7 +197,8 @@ async function activateEmergencyStop(actorId,reason){
       [String(reason).slice(0,200),'緊急停止によりブログ投稿・編集・承認・公開などの書き込み操作を停止。公開サイトの閲覧APIは継続。',stoppedAt,actorId,JSON.stringify({source:'emergency-stop',reason})]
     );
     const state={enabled:true,reason,actorId,stoppedAt,incidentId:incident.rows[0].id};
-    await db.query("UPDATE system_settings SET value=$1::jsonb,updated_by_discord_id=$2,updated_at=NOW() WHERE key='emergency_stop'",[JSON.stringify(state),actorId]);
+    const changed=await db.query("UPDATE system_settings SET value=$1::jsonb,updated_by_discord_id=$2,updated_at=NOW() WHERE key='emergency_stop' RETURNING key",[JSON.stringify(state),actorId]);
+    if(changed.rowCount!==1) throw new Error('緊急停止設定の更新を確認できなかったため、停止処理を中断しました。');
     await db.query(
       "INSERT INTO audit_logs (actor_discord_id,action,target_type,target_id,before_state,after_state,success,detail) VALUES ($1,'system.emergency_stop','system','emergency_stop',$2::jsonb,$3::jsonb,true,$4)",
       [actorId,JSON.stringify(current.rows[0]?.value||{enabled:false}),JSON.stringify(state),reason]
