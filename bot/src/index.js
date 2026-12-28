@@ -4,7 +4,7 @@ import {ActionRowBuilder,ButtonBuilder,ButtonStyle,Client,EmbedBuilder,Events,Ga
 import {config} from './config.js';
 import {pool,query,healthCheck} from './db.js';
 import {audit} from './services/audit.js';
-import {approvePost,editPostForReapproval,rejectPost,submitPost} from './services/blog.js';
+import {approvePost,editPostForReapproval,listMyDrafts,rejectPost,saveDraft,submitDraftForApproval,submitPost} from './services/blog.js';
 import {issueOtpChallenge,invalidateOtpChallenge,verifyOtpChallenge} from './services/otp.js';
 
 const client=new Client({intents:[GatewayIntentBits.Guilds,GatewayIntentBits.GuildMembers]});
@@ -383,6 +383,28 @@ client.on(Events.InteractionCreate,async i=>{
       await author?.send('ブログ「'+post.title+'」が管理者により編集され、再承認待ちになりました。公開再開には別の管理者の承認が必要です。').catch(()=>{});
       await adminLog('BLOG EDITED / RESUBMITTED: '+post.id+' by '+i.user.id);
       return i.editReply('記事を更新し、再承認申請を送信しました。承認されるまで公開されません。');
+    }
+
+    if(i.isChatInputCommand()&&i.commandName==='blog-draft'){
+      await i.deferReply({ephemeral:true});
+      const title=i.options.getString('title',true).trim();
+      const body=['body1','body2','body3'].map(k=>i.options.getString(k)).filter(Boolean).join('\\n\\n');
+      const attachments=Array.from({length:10},(_,n)=>i.options.getAttachment('photo'+(n+1))).filter(Boolean);
+      const draft=await saveDraft({actorId:i.user.id,authorName:i.member?.displayName||i.user.globalName||i.user.username,title,body,attachments});
+      return i.editReply('📝 下書きを保存しました！\\nタイトル：'+draft.title+'\\n写真：'+draft.imageCount+'枚\\n下書きID：'+draft.id+'\\n申請するときは /blog-submit-draft を使ってね。');
+    }
+    if(i.isChatInputCommand()&&i.commandName==='blog-my-drafts'){
+      const drafts=await listMyDrafts(i.user.id,20,0);
+      const lines=drafts.map((d,n)=>(n+1)+'. '+d.title+'\\nID: '+d.id+' / 写真: '+d.image_count+'枚 / 更新: '+new Date(d.updated_at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'}));
+      return i.reply({content:'📝 あなたの下書き（最新20件）\\n\\n'+(lines.join('\\n\\n')||'下書きはありません。'),ephemeral:true});
+    }
+    if(i.isChatInputCommand()&&i.commandName==='blog-submit-draft'){
+      await i.deferReply({ephemeral:true});
+      const postId=i.options.getString('post-id',true).trim();
+      const post=await submitDraftForApproval({postId,actorId:i.user.id});
+      await sendReview(i,post);
+      await adminLog('BLOG DRAFT SUBMITTED: '+post.id+' by '+i.user.id);
+      return i.editReply('承認申請を送信しました！管理者の確認後に公開されます。');
     }
     if(i.isChatInputCommand()&&i.commandName==='blog-submit'){
       await i.deferReply({ephemeral:true});
