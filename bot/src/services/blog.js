@@ -514,6 +514,60 @@ export async function rejectPost(postId, approverId, reason) {
 }
 
 
+
+/**
+ * 公開中・予約中の記事を即時非公開にする。予約ジョブも同じトランザクションで停止する。
+ */
+export async function unpublishPost({ postId, actorId, reason }) {
+  const cleanReason=String(reason||'').trim();
+  if(!cleanReason||cleanReason.length>1000) throw new Error('非公開理由を1〜1,000文字で入力してください。');
+  const client=await pool.connect();
+  try{
+    await client.query('BEGIN');
+    await assertWritesEnabled(client);
+    const found=await client.query("SELECT id,title,status,scheduled_at FROM blog_posts WHERE id=$1 FOR UPDATE",[postId]);
+    const before=found.rows[0];
+    if(!before) throw new Error('指定された記事が見つかりません。');
+    if(!['published','scheduled'].includes(before.status)) throw new Error('非公開にできるのは公開中または予約中の記事です。');
+    await client.query("UPDATE scheduled_jobs SET status='cancelled',updated_at=NOW() WHERE job_type='publish_blog' AND target_id=$1 AND status='pending'",[postId]);
+    const updated=await client.query("UPDATE blog_posts SET status='hidden',scheduled_at=NULL,updated_at=NOW() WHERE id=$1 RETURNING *",[postId]);
+    await writeAudit(client,{actorId,action:'blog.unpublish',targetId:postId,beforeState:{status:before.status,scheduledAt:before.scheduled_at},afterState:{status:'hidden',reason:cleanReason}});
+    await client.query('COMMIT');
+    return updated.rows[0];
+  }catch(error){await client.query('ROLLBACK').catch(()=>{});throw error;}
+  finally{client.release();}
+}
+
+/**
+ * 非公開記事を再公開審査へ戻す。再公開は必ず別管理者の新規承認を要する。
+ */
+export async function requestRepublishPost({ postId, actorId }) {
+  const client=await pool.connect();
+  try{
+    await client.query('BEGIN');
+    await assertWritesEnabled(client);
+    const found=await client.query("SELECT * FROM blog_posts WHERE id=$1 FOR UPDATE",[postId]);
+    const before=found.rows[0];
+    if(!before) throw new Error('指定された記事が見つかりません。');
+    if(before.status!=='hidden') throw new Error('再公開申請できるのは非公開の記事だけです。');
+    const beforeState={title:before.title,body:before.body_markdown,status:before.status,publishedAt:before.published_at};
+    const afterState={title:before.title,body:before.body_markdown,status:'pending',requiresApproval:true};
+    await client.query(
+      "INSERT INTO blog_post_versions(post_id,editor_discord_id,reason,before_state,after_state) VALUES($1,$2,'非公開記事の再公開申請。別管理者の承認が必要',$3::jsonb,$4::jsonb)",
+      [postId,actorId,JSON.stringify(beforeState),JSON.stringify(afterState)]
+    );
+    const updated=await client.query(
+      "UPDATE blog_posts SET status='pending',published_at=NULL,scheduled_at=NULL,approved_by_discord_id=NULL,rejection_reason=NULL,updated_at=NOW() WHERE id=$1 RETURNING *",
+      [postId]
+    );
+    await writeAudit(client,{actorId,action:'blog.republish_request',targetId:postId,beforeState:{status:'hidden'},afterState:{status:'pending',requiresApproval:true}});
+    const images=await client.query('SELECT COUNT(*)::int AS count FROM blog_images WHERE post_id=$1',[postId]);
+    await client.query('COMMIT');
+    return {...updated.rows[0],imageCount:images.rows[0].count};
+  }catch(error){await client.query('ROLLBACK').catch(()=>{});throw error;}
+  finally{client.release();}
+}
+
 /**
  * 管理者による記事修正。公開済み記事を即時上書きせず、必ず再承認待ちへ戻す。
  * 既存画像は保持し、変更前後の本文をバージョン履歴へ保存する。
