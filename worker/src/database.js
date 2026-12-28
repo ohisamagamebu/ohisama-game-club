@@ -117,3 +117,21 @@ export async function recordPublicBlogView(env, identifier, token) {
   `.collect();
   return rows[0] ?? { found: false, counted: false, viewCount: null };
 }
+
+
+export async function listMyDrafts(env, actorId, limit = 20, offset = 0) {
+  if (typeof actorId !== "string" || !/^\\d{5,25}$/.test(actorId)) {
+    throw new Error("INVALID_DISCORD_USER_ID");
+  }
+  const safeLimit = Math.max(1, Math.min(20, Number(limit) || 20));
+  const safeOffset = Math.max(0, Math.min(1_000_000, Number(offset) || 0));
+  const db = database(env);
+  return db.sql`
+    SELECT p.id, p.title, p.updated_at AS "updatedAt",
+           (SELECT COUNT(*)::int FROM blog_images i WHERE i.post_id = p.id) AS "imageCount"
+    FROM blog_posts p
+    WHERE p.author_discord_id = ${actorId} AND p.status = 'draft'
+    ORDER BY p.updated_at DESC
+    LIMIT ${safeLimit} OFFSET ${safeOffset}
+  `.collect();
+}
