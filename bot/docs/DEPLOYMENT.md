@@ -28,7 +28,7 @@ Bot/APIはGitHub Pagesでは実行できません。GitHub Pagesは既存の静�
 | DATABASE_URL | 本番PostgreSQL接続文字列 |
 | DATABASE_SSL | TLSを使う場合 true |
 | DATABASE_SSL_REJECT_UNAUTHORIZED | 証明書検証。原則 true |
-| S3_ENDPOINT / S3_REGION | S3互換エンドポイント・リージョン |
+| S3_ENDPOINT / S3_REGION | S3互換エンドポイント・リージョン |\n| S3_PUBLIC_BASE_URL | 画像オブジェクトの公開URLベース。バケット公開URLまたはCDNのバケットルートを指定 |
 | S3_BUCKET | 画像保存バケット |
 | S3_ACCESS_KEY_ID / S3_SECRET_ACCESS_KEY | S3アクセス資格情報 |
 | S3_FORCE_PATH_STYLE | プロバイダーに合わせて設定 |
@@ -44,6 +44,11 @@ OTP_PEPPER と BACKUP_ENCRYPTION_KEY は別々に生成します。生成例：
     openssl rand -hex 32
 
 鍵を紛失すると暗号化バックアップを復号できません。バックアップ鍵はパスワード管理庫等へ別途安全に保管し、アクセス権と復旧手順を確認してください。
+
+画像の公開URLはストレージごとに形式が異なるため、`S3_PUBLIC_BASE_URL` を必ず明示します。値は「バケット名まで含む公開URLのルート」で、画像キーを後ろに追加したURLがブラウザーから読める必要があります。例：
+- Supabase Storage: `https://<project>.supabase.co/storage/v1/object/public/<bucket>`
+- S3 path-style: `https://s3.example.com/<bucket>`
+- CDN: `https://cdn.example.com/<bucket>`
 
 ## S3互換ストレージの最小権限
 - 画像アップロード・バックアップ保存には対象バケット/プレフィックスへの `s3:PutObject` が必要です。
