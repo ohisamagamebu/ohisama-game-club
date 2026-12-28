@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { pipeline } from 'node:stream/promises';
 import { Transform } from 'node:stream';
-import { GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { config } from '../config.js';
 import { pool } from '../db.js';
 
@@ -65,7 +65,7 @@ async function updateRun(id, status, values = {}) {
   );
 }
 
-export async function createManualBackup(actorId) {
+async function createBackup(actorId, kind) {
   const key = encryptionKey();
   const lock = await pool.connect();
   const workdir = await mkdtemp(join(tmpdir(), 'ohisama-backup-'));
@@ -80,8 +80,8 @@ export async function createManualBackup(actorId) {
     locked = lockResult.rows[0]?.acquired === true;
     if (!locked) throw new Error('別のバックアップ処理が実行中です。');
     await lock.query(
-      "INSERT INTO backup_runs(id,kind,status,detail) VALUES($1,'manual','running',$2::jsonb)",
-      [id, JSON.stringify({ requestedBy: actorId, encryption: 'AES-256-GCM', format: 'pg_dump custom' })]
+      "INSERT INTO backup_runs(id,kind,status,detail) VALUES($1,$3,'running',$2::jsonb)",
+      [id, JSON.stringify({ requestedBy: actorId || 'system', encryption: 'AES-256-GCM', format: 'pg_dump custom' }), kind]
     );
     runCreated = true;
 
@@ -103,7 +103,7 @@ export async function createManualBackup(actorId) {
     const storageKey = 'backups/database/' + new Date().toISOString().slice(0,10) + '/' + id + '.dump.enc';
     await pool.query(
       'UPDATE backup_runs SET detail=$2::jsonb WHERE id=$1',
-      [id, JSON.stringify({ requestedBy: actorId, encryption: 'AES-256-GCM', format: 'pg_dump custom', dumpSizeBytes: dumpInfo.size })]
+      [id, JSON.stringify({ requestedBy: actorId || 'system', encryption: 'AES-256-GCM', format: 'pg_dump custom', dumpSizeBytes: dumpInfo.size })]
     );
     await s3.send(new PutObjectCommand({
       Bucket: config.s3Bucket, Key: storageKey, Body: createReadStream(fullPath), ContentLength: fullInfo.size,
@@ -112,11 +112,11 @@ export async function createManualBackup(actorId) {
     }));
     await updateRun(id, 'completed', {
       storageKey, checksum, sizeBytes: fullInfo.size,
-      detail: { requestedBy: actorId, encryption: 'AES-256-GCM', format: 'pg_dump custom', verified: false }
+      detail: { requestedBy: actorId || 'system', encryption: 'AES-256-GCM', format: 'pg_dump custom', verified: false }
     });
     await pool.query(
-      "INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,after_state,success) VALUES($1,'backup.manual_create','backup_run',$2,$3::jsonb,true)",
-      [actorId, id, JSON.stringify({ storageKey, checksum, sizeBytes: fullInfo.size })]
+      "INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,after_state,success) VALUES($1,$2,'backup_run',$3,$4::jsonb,true)",
+      [actorId, 'backup.' + kind + '_create', id, JSON.stringify({ storageKey, checksum, sizeBytes: fullInfo.size })]
     ).catch(error => console.error('[backup audit]', error));
     return { id, storageKey, checksum, sizeBytes: fullInfo.size };
   } catch (error) {
@@ -129,10 +129,10 @@ export async function createManualBackup(actorId) {
   }
 }
 
-export async function verifyBackup(backupId, actorId) {
+export async function createManualBackup(actorId) { return createBackup(actorId, 'manual'); }\nexport async function createAutomaticBackup() { return createBackup(null, 'automatic'); }\n\nexport async function verifyBackup(backupId, actorId) {
   const key = encryptionKey();
   const found = await pool.query(
-    "SELECT id,storage_key,checksum,status,size_bytes FROM backup_runs WHERE id=$1 AND kind='manual'",
+    "SELECT id,storage_key,checksum,status,size_bytes FROM backup_runs WHERE id=$1 AND kind IN ('manual','automatic')",
     [backupId]
   );
   const backup = found.rows[0];
@@ -179,6 +179,25 @@ export async function verifyBackup(backupId, actorId) {
   } finally {
     await rm(workdir, { recursive: true, force: true }).catch(() => {});
   }
+}
+
+ 
+export async function expireOldBackups(retentionDays = 30) {
+  const days = Math.max(7, Math.min(365, Number(retentionDays) || 30));
+  const found = await pool.query(
+    "SELECT id,storage_key FROM backup_runs WHERE kind IN ('manual','automatic') AND status='completed' AND started_at < NOW()-($1::int * INTERVAL '1 day') AND storage_key IS NOT NULL ORDER BY started_at ASC LIMIT 100",
+    [days]
+  );
+  let expired = 0;
+  for (const backup of found.rows) {
+    await s3.send(new DeleteObjectCommand({ Bucket: config.s3Bucket, Key: backup.storage_key }));
+    await pool.query(
+      "UPDATE backup_runs SET status='expired',storage_key=NULL,detail=COALESCE(detail,'{}'::jsonb)||$2::jsonb WHERE id=$1 AND status='completed'",
+      [backup.id, JSON.stringify({ expiredAt: new Date().toISOString(), retentionDays: days })]
+    );
+    expired++;
+  }
+  return expired;
 }
 
 export async function listBackups(limit = 10) {
