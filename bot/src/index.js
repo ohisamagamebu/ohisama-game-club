@@ -458,13 +458,9 @@ client.on(Events.InteractionCreate,async i=>{
     }
     if(i.isChatInputCommand()&&i.commandName==='proxy-admin-grant'){
       if(!isAdmin(i))return i.reply({content:'サーバー管理者・ブログ管理者専用機能です。',ephemeral:true});
-      await i.deferReply({ephemeral:true});
       const target=i.options.getUser('member',true),hours=i.options.getInteger('hours',true);
-      if(target.bot)return i.editReply('Botアカウントには代理権限を付与できません。');
-      const scope=i.options.getString('scope',true);
-      const delegation=await grantRecoveryProxy({userId:target.id,grantedBy:i.user.id,hours,scope});
-      await adminLog('PROXY RECOVERY GRANTED: '+delegation.id+' to '+target.id+' by '+i.user.id);
-      return i.editReply('代理権限を付与しました。\n対象：'+target.tag+'\n権限：'+delegation.permissions.join('・')+'\n期限：'+new Date(delegation.valid_until).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})+'\nID：'+delegation.id+'\n※緊急停止・解除・最終承認・投稿管理はできません。');
+      if(target.bot)return i.reply({content:'Botアカウントには代理権限を付与できません。',ephemeral:true});
+      return startAdminActionOtp(i,'proxy_grant',{userId:target.id,hours,scope:i.options.getString('scope',true)});
     }
     if(i.isChatInputCommand()&&i.commandName==='proxy-admin-list'){
       if(!isAdmin(i))return i.reply({content:'サーバー管理者・ブログ管理者専用機能です。',ephemeral:true});
@@ -474,10 +470,7 @@ client.on(Events.InteractionCreate,async i=>{
     }
     if(i.isChatInputCommand()&&i.commandName==='proxy-admin-revoke'){
       if(!isAdmin(i))return i.reply({content:'サーバー管理者・ブログ管理者専用機能です。',ephemeral:true});
-      await i.deferReply({ephemeral:true});
-      const delegation=await revokeProxyDelegation({delegationId:i.options.getString('delegation-id',true),actorId:i.user.id});
-      await adminLog('PROXY RECOVERY REVOKED: '+delegation.id+' user '+delegation.discord_user_id+' by '+i.user.id);
-      return i.editReply('代理権限を即時失効しました。対象ID：'+delegation.discord_user_id);
+      return startAdminActionOtp(i,'proxy_revoke',{delegationId:i.options.getString('delegation-id',true)});
     }
     if(i.isChatInputCommand()&&i.commandName==='emergency-status'){
       if(!isAdmin(i))return i.reply({content:'管理者専用機能です。',ephemeral:true});
@@ -506,10 +499,11 @@ client.on(Events.InteractionCreate,async i=>{
     }
     if(i.isChatInputCommand()&&i.commandName==='incident-update'){
       if(!isAdmin(i))return i.reply({content:'障害記録の更新は管理者専用です。',ephemeral:true});
-      await i.deferReply({ephemeral:true});
-      const incident=await updateIncident({incidentId:i.options.getString('incident-id',true),actorId:i.user.id,status:i.options.getString('status',true),rootCause:i.options.getString('cause',true),impact:i.options.getString('impact',true),prevention:i.options.getString('prevention',true),stoppedAt:i.options.getString('stopped-at')||null});
-      await adminLog('INCIDENT UPDATED: '+incident.id+' status '+incident.status+' by '+i.user.id);
-      return i.editReply('障害記録を更新しました。\nID：'+incident.id+'\n状態：'+incident.status+'\n'+(incident.recovered_at?'復旧時刻：'+new Date(incident.recovered_at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'}):''));
+      return startAdminActionOtp(i,'incident_update',{
+        incidentId:i.options.getString('incident-id',true),status:i.options.getString('status',true),
+        rootCause:i.options.getString('cause',true),impact:i.options.getString('impact',true),
+        prevention:i.options.getString('prevention',true),stoppedAt:i.options.getString('stopped-at')||null
+      });
     }
     if(i.isChatInputCommand()&&i.commandName==='incident-list'){
       if(!isAdmin(i))return i.reply({content:'障害記録の閲覧は管理者専用です。',ephemeral:true});
@@ -601,10 +595,7 @@ client.on(Events.InteractionCreate,async i=>{
     }
     if(i.isChatInputCommand()&&i.commandName==='recovery-task-approve'){
       if(!isAdmin(i))return i.reply({content:'最終承認は管理者専用です。',ephemeral:true});
-      await i.deferReply({ephemeral:true});
-      const task=await approveRecoveryTask({taskId:i.options.getString('task-id',true),actorId:i.user.id});
-      await adminLog('RECOVERY TASK FINALLY APPROVED / REPORT CREATED: '+task.id+' by '+i.user.id);
-      return i.editReply('復旧タスクを最終承認し、復旧報告書を自動作成しました。ID：'+task.id);
+      return startAdminActionOtp(i,'recovery_task_approve',{taskId:i.options.getString('task-id',true)});
     }
 
     if(i.isChatInputCommand()&&i.commandName==='emergency-resume-request'){
@@ -632,10 +623,7 @@ client.on(Events.InteractionCreate,async i=>{
     }
     if(i.isChatInputCommand()&&i.commandName==='backup-run'){
       if(!isAdmin(i.member))return i.reply({content:'サーバー管理者・ブログ管理者専用機能です。',ephemeral:true});
-      await i.deferReply({ephemeral:true});
-      const result=await createManualBackup(i.user.id);
-      await adminLog('DATABASE BACKUP COMPLETED: '+result.id+' size='+result.sizeBytes);
-      return i.editReply('暗号化バックアップを作成しました！\nID：'+result.id+'\nサイズ：'+(result.sizeBytes/1024/1024).toFixed(2)+' MB\nSHA-256：'+result.checksum+'\nストレージ：保存済み');
+      return startAdminActionOtp(i,'backup_run',{});
     }
     if(i.isChatInputCommand()&&i.commandName==='backup-list'){
       if(!isAdmin(i.member))return i.reply({content:'サーバー管理者・ブログ管理者専用機能です。',ephemeral:true});
