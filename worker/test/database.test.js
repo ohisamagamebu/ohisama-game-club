@@ -224,7 +224,7 @@ test("blog moderation mutations validate IDs and content before database access"
   const actorId = "123456789012345678";
   await assert.rejects(unpublishPostWorker({}, {
     actorId, postId: "invalid", reason: "理由"
-  }), /記事IDの形式/);
+  }), /下書きIDの形式/);
   await assert.rejects(unpublishPostWorker({}, {
     actorId, postId: "00000000-0000-4000-8000-000000000001", reason: ""
   }), /非公開理由を1〜1,000文字/);
