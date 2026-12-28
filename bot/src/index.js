@@ -645,6 +645,49 @@ client.on(Events.InteractionCreate,async i=>{
       if(!isAdmin(i))return i.reply({content:'管理者専用機能です。',ephemeral:true});
       await audit({actorId:i.user.id,action:'panel.open',targetType:'admin_panel'});return panelReply(i);
     }
+    if(i.isChatInputCommand()&&i.commandName==='member-list'){
+      if(!isAdmin(i))return i.reply({content:'メンバー管理は管理者専用です。',ephemeral:true});
+      await i.deferReply({ephemeral:true});
+      const rows=await listWebsiteMembers({includeInactive:i.options.getBoolean('include-inactive')===true});
+      if(!rows.length)return i.editReply('登録メンバーはいません。');
+      const lines=rows.map(m=>'**'+m.name+'** ('+m.id+')\n状態：'+(m.active?'公開':'非公開')+' / 順序：'+m.display_order+'\nニックネーム：'+(m.nickname||'未設定'));
+      const chunks=[];
+      let current='**公式サイト メンバー一覧**\n';
+      for(const line of lines){if((current+'\n\n'+line).length>1800){chunks.push(current);current=line;}else current+='\n\n'+line;}
+      if(current)chunks.push(current);
+      await i.editReply({content:chunks[0],allowedMentions:{parse:[]}});
+      for(const extra of chunks.slice(1))await i.followUp({content:extra,ephemeral:true,allowedMentions:{parse:[]}});
+      return;
+    }
+    if(i.isChatInputCommand()&&i.commandName==='member-create'){
+      if(!isAdmin(i))return i.reply({content:'メンバー登録は管理者専用です。',ephemeral:true});
+      await i.deferReply({ephemeral:true});
+      const member=await createWebsiteMember({actorId:i.user.id,fields:{
+        name:i.options.getString('name',true),nickname:i.options.getString('nickname')||'',icon:i.options.getString('icon')||'☀️',
+        games:i.options.getString('games')||'',hobbies:i.options.getString('hobbies')||'',skills:i.options.getString('skills')||'',
+        bio:i.options.getString('bio')||'',xUrl:i.options.getString('x-url')||'',youtubeUrl:i.options.getString('youtube-url')||''
+      }});
+      await adminLog('WEBSITE MEMBER CREATED: '+member.id+' by '+i.user.id);
+      return i.editReply('メンバーを登録しました。\nID：'+member.id+'\n名前：'+member.name+'\n公開状態：公開');
+    }
+    if(i.isChatInputCommand()&&i.commandName==='member-edit'){
+      if(!isAdmin(i))return i.reply({content:'メンバー編集は管理者専用です。',ephemeral:true});
+      await i.deferReply({ephemeral:true});
+      const member=await updateWebsiteMember({memberId:i.options.getString('member-id',true),actorId:i.user.id,fields:{
+        name:i.options.getString('name'),nickname:i.options.getString('nickname'),icon:i.options.getString('icon'),
+        games:i.options.getString('games'),hobbies:i.options.getString('hobbies'),skills:i.options.getString('skills'),
+        bio:i.options.getString('bio'),xUrl:i.options.getString('x-url'),youtubeUrl:i.options.getString('youtube-url')
+      }});
+      await adminLog('WEBSITE MEMBER UPDATED: '+member.id+' by '+i.user.id);
+      return i.editReply('メンバープロフィールを更新しました。\nID：'+member.id+'\n名前：'+member.name);
+    }
+    if(i.isChatInputCommand()&&i.commandName==='member-status'){
+      if(!isAdmin(i))return i.reply({content:'メンバー公開状態の変更は管理者専用です。',ephemeral:true});
+      await i.deferReply({ephemeral:true});
+      const member=await setWebsiteMemberActive({memberId:i.options.getString('member-id',true),active:i.options.getBoolean('active',true),actorId:i.user.id});
+      await adminLog('WEBSITE MEMBER STATUS: '+member.id+' active='+member.active+' by '+i.user.id);
+      return i.editReply('メンバーの公開状態を'+(member.active?'公開':'非公開')+'に変更しました。\n'+member.name+' ('+member.id+')');
+    }
     if(i.isChatInputCommand()&&i.commandName==='blog-stats'){
       if(!isAdmin(i))return i.reply({content:'閲覧数ランキングは管理者専用です。',ephemeral:true});
       await i.deferReply({ephemeral:true});
