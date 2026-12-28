@@ -82,3 +82,25 @@
 .blog-members-section{padding-top:52px}
 @media(max-width:800px){.blog-post-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.blog-feature{grid-template-columns:38% 1fr;gap:20px}.blog-feature-photo{height:230px}.blog-feature-copy h3{font-size:20px}}
 @media(max-width:640px){.blog-page-hero{padding:48px 0}.blog-member-select-inner{gap:10px}.blog-member-select{width:100%;max-width:360px}.blog-feature{grid-template-columns:1fr;padding:12px;gap:10px}.blog-feature-photo{height:210px}.blog-feature-copy{padding:10px 8px 14px}.blog-feature-copy h3{font-size:19px}.blog-feature-meta{margin:12px 0}.blog-post-grid{gap:24px 14px}.blog-archive-photo{border-radius:12px}.blog-archive-photo img{border-radius:12px}.blog-archive-copy h3{font-size:13px}.blog-member-list{gap:8px}.blog-member-chip{font-size:11px;padding:6px 10px}.blog-section-heading h2{font-size:22px}}
+
+
+/* HOME blog: show posts in a single vertical column at every screen size. */
+.home-blog-section .blog-rail{display:grid;grid-template-columns:1fr;gap:22px}
+.home-blog-section .blog-card{display:grid;grid-template-columns:120px minmax(0,1fr);gap:18px;align-items:center}
+.home-blog-section .blog-card:nth-child(even){margin-top:0}
+.home-blog-section .blog-photo{width:120px;aspect-ratio:3/4;margin:0;border-radius:18px}
+.home-blog-section .blog-photo:before,.home-blog-section .blog-photo img{border-radius:18px}
+.home-blog-section .blog-photo>span:not(.blog-author-icon){font-size:42px}
+.home-blog-section .blog-photo .blog-author-icon{width:42px;height:42px;left:-8px;bottom:-8px;font-size:18px;border-width:3px}
+.home-blog-section .blog-card-info{padding:8px 4px}
+.home-blog-section .blog-author-name{font-size:13px}
+.home-blog-section .blog-card-info h3{font-size:14px}
+@media(max-width:640px){
+ .home-blog-section .blog-rail{display:grid;grid-template-columns:1fr;gap:18px;overflow:visible;padding:0}
+ .home-blog-section .blog-card{display:grid;grid-template-columns:100px minmax(0,1fr);gap:14px;flex:auto}
+ .home-blog-section .blog-card:nth-child(even){margin-top:0}
+ .home-blog-section .blog-photo{width:100px;border-radius:15px}
+ .home-blog-section .blog-photo:before,.home-blog-section .blog-photo img{border-radius:15px}
+ .home-blog-section .blog-photo .blog-author-icon{width:36px;height:36px;left:-7px;bottom:-7px;font-size:16px}
+ .home-blog-section .blog-card-info{padding:6px 2px}
+}
