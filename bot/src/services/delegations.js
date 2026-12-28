@@ -1,0 +1,85 @@
+import { pool } from '../db.js';
+
+const RECOVERY_PERMISSION = 'recovery:progress';
+
+/**
+ * Grant the only currently supported proxy scope: updating recovery progress
+ * while emergency stop is active. A real server/blog administrator must call
+ * this function; callers are checked again at the command boundary.
+ */
+export async function grantRecoveryProxy({ userId, grantedBy, hours }) {
+  const duration = Number(hours);
+  if (!Number.isInteger(duration) || duration < 1 || duration > 720) {
+    throw new Error('代理権限の有効期間は1〜720時間で指定してください。');
+  }
+  if (!userId || !grantedBy || userId === grantedBy) {
+    throw new Error('代理対象と付与者を確認してください。');
+  }
+  const db = await pool.connect();
+  try {
+    await db.query('BEGIN');
+    const result = await db.query(
+      "INSERT INTO admin_delegations (discord_user_id,granted_by_discord_id,permissions,valid_from,valid_until) VALUES ($1,$2,$3::jsonb,NOW(),NOW()+($4::int * interval '1 hour')) RETURNING id,discord_user_id,granted_by_discord_id,valid_from,valid_until",
+      [userId, grantedBy, JSON.stringify([RECOVERY_PERMISSION]), duration]
+    );
+    const delegation = result.rows[0];
+    await db.query(
+      "INSERT INTO audit_logs (actor_discord_id,action,target_type,target_id,after_state,success) VALUES ($1,'admin.proxy_grant','admin_delegation',$2,$3::jsonb,true)",
+      [grantedBy, delegation.id, JSON.stringify({ userId, permissions: [RECOVERY_PERMISSION], validUntil: delegation.valid_until })]
+    );
+    await db.query('COMMIT');
+    return delegation;
+  } catch (error) {
+    await db.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    db.release();
+  }
+}
+
+export async function hasProxyPermission(userId, permission) {
+  if (permission !== RECOVERY_PERMISSION) return false;
+  const result = await pool.query(
+    "SELECT 1 FROM admin_delegations WHERE discord_user_id=$1 AND revoked_at IS NULL AND valid_from<=NOW() AND valid_until>NOW() AND permissions @> $2::jsonb LIMIT 1",
+    [userId, JSON.stringify([permission])]
+  );
+  return result.rowCount > 0;
+}
+
+export async function listProxyDelegations(limit = 20) {
+  const safeLimit = Math.max(1, Math.min(20, Number(limit) || 20));
+  const result = await pool.query(
+    "SELECT id,discord_user_id,granted_by_discord_id,permissions,valid_from,valid_until,revoked_at FROM admin_delegations ORDER BY created_at DESC LIMIT $1",
+    [safeLimit]
+  );
+  return result.rows;
+}
+
+export async function revokeProxyDelegation({ delegationId, actorId }) {
+  const db = await pool.connect();
+  try {
+    await db.query('BEGIN');
+    const found = await db.query(
+      'SELECT id,discord_user_id,permissions,revoked_at FROM admin_delegations WHERE id=$1 FOR UPDATE',
+      [delegationId]
+    );
+    const delegation = found.rows[0];
+    if (!delegation) throw new Error('代理権限が見つかりません。');
+    if (delegation.revoked_at) throw new Error('この代理権限はすでに失効しています。');
+    const result = await db.query(
+      'UPDATE admin_delegations SET revoked_at=NOW() WHERE id=$1 RETURNING id,discord_user_id,revoked_at',
+      [delegationId]
+    );
+    await db.query(
+      "INSERT INTO audit_logs (actor_discord_id,action,target_type,target_id,before_state,after_state,success) VALUES ($1,'admin.proxy_revoke','admin_delegation',$2,$3::jsonb,$4::jsonb,true)",
+      [actorId, delegationId, JSON.stringify({ userId: delegation.discord_user_id, permissions: delegation.permissions }), JSON.stringify({ revoked: true })]
+    );
+    await db.query('COMMIT');
+    return result.rows[0];
+  } catch (error) {
+    await db.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    db.release();
+  }
+}
