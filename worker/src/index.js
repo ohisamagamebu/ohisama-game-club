@@ -7,7 +7,10 @@ import {
   listMyDrafts,
   listPublicBlogStats,
   saveBlogDraft,
-  updateBlogDraft
+  updateBlogDraft,
+  addDraftImage,
+  replaceDraftImage,
+  removeDraftImage
 } from "./database.js";
 
 const MAX_CLOCK_SKEW_SECONDS = 5 * 60;
@@ -118,6 +121,60 @@ async function handleDiscordInteraction(request, env, ctx) {
   }
 
   if (interaction.type === 1) return json({ type: 1 });
+
+  if (interaction.type === 2 && ["blog-draft-image-add", "blog-draft-image-replace", "blog-draft-image-remove"].includes(interaction.data?.name)) {
+    const user = interaction.member?.user || interaction.user;
+    if (!user?.id) {
+      return json({ type: 4, data: { content: "Discordユーザー情報を確認できませんでした。", flags: 64 } });
+    }
+    if (!ctx?.waitUntil || !interaction.application_id || !interaction.token) {
+      return json({ type: 4, data: { content: "この操作を安全に処理できる実行環境がありません。", flags: 64 } });
+    }
+    const command = interaction.data.name;
+    const options = Array.isArray(interaction.data.options) ? interaction.data.options : [];
+    const getValue = name => options.find(option => option.name === name)?.value;
+    const attachmentId = getValue("photo");
+    const attachment = attachmentId ? interaction.data.resolved?.attachments?.[attachmentId] : null;
+    const input = {
+      actorId: user.id,
+      postId: getValue("post-id"),
+      position: getValue("position"),
+      attachment: attachment ? { url: attachment.url, content_type: attachment.content_type, size: attachment.size } : null
+    };
+    const task = (async () => {
+      let content;
+      try {
+        if (command === "blog-draft-image-add") {
+          const result = await addDraftImage(env, input);
+          content = "下書きに写真を追加しました！写真：" + result.imageCount + "枚 / 番号：" + (result.position + 1) + "\\n最大10枚まで追加できます。";
+        } else if (command === "blog-draft-image-replace") {
+          await replaceDraftImage(env, input);
+          content = "下書きの写真番号 " + (Number(input.position) + 1) + " を差し替えました。";
+        } else {
+          const result = await removeDraftImage(env, input);
+          content = "下書きから写真番号 " + (result.position + 1) + " を削除しました。残り：" + result.imageCount + "枚";
+        }
+      } catch (error) {
+        const message = String(error?.message || "");
+        if (/^(下書きID|写真番号|写真は|自分の下書き|指定した写真|追加する写真|差し替える写真|緊急停止|現在システム|画像URL|Discordの画像URL)/.test(message)) {
+          content = message;
+        } else if (message === "CLOUDINARY_NOT_CONFIGURED") {
+          content = "画像保存サービスの設定がまだ完了していません。";
+        } else {
+          content = "下書き写真を更新できませんでした。データベースまたは画像保存サービスの設定を確認してください。";
+        }
+      }
+      const url = `https://discord.com/api/v10/webhooks/${encodeURIComponent(interaction.application_id)}/${encodeURIComponent(interaction.token)}/messages/@original`;
+      const discordFetch = typeof env.DISCORD_API_FETCH === "function" ? env.DISCORD_API_FETCH : fetch;
+      await discordFetch(url, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ content, allowed_mentions: { parse: [] } })
+      }).catch(() => {});
+    })();
+    ctx.waitUntil(task);
+    return json({ type: 5, data: { flags: 64 } });
+  }
 
   if (interaction.type === 2 && interaction.data?.name === "blog-draft-edit") {
     const user = interaction.member?.user || interaction.user;
