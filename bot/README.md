@@ -27,10 +27,9 @@ Discordで投稿を受け付け、管理者の承認後に公開するBot/APIで
 
 ## セットアップ
 1. PostgreSQLとS3互換ストレージを用意します。
-2. `npm run migrate` でDBマイグレーションを適用します（適用履歴とチェックサムを記録し、適用済みSQLの改変を検知します）。
-3. .env.example を .env にコピーし、Discord Developer PortalのBot Token等をサーバー環境変数に設定します。Tokenや秘密鍵をGitHubへコミットしないでください。
-4. npm install
-5. `npm run migrate`（未適用のDBマイグレーションを適用）
+2. `.env.example` を `.env` にコピーし、Discord Developer PortalのBot Token等を設定します。Tokenや秘密鍵をGitHubへコミットしないでください。
+3. `npm install`
+4. `npm run migrate`（未適用のDBマイグレーションを適用）
 6. `npm run register`
 7. `npm start`
 
