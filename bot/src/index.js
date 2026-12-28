@@ -938,6 +938,33 @@ client.on(Events.InteractionCreate,async i=>{
         await adminLog('BLOG EDITED FOR REAPPROVAL: '+post.id+' by '+i.user.id);
         return i.editReply('本人確認が完了し、編集内容を承認待ちにしました。');
       }
+      if(verification.action==='admin_proxy_grant'){
+        const target=await client.users.fetch(payload.userId);
+        if(target.bot)throw new Error('Botアカウントには代理権限を付与できません。');
+        const delegation=await grantRecoveryProxy({userId:target.id,grantedBy:i.user.id,hours:payload.hours,scope:payload.scope});
+        await adminLog('PROXY RECOVERY GRANTED: '+delegation.id+' to '+target.id+' by '+i.user.id);
+        return i.editReply('本人確認が完了し、代理権限を付与しました。\n対象：'+target.tag+'\n権限：'+delegation.permissions.join('・')+'\n期限：'+new Date(delegation.valid_until).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})+'\nID：'+delegation.id);
+      }
+      if(verification.action==='admin_proxy_revoke'){
+        const delegation=await revokeProxyDelegation({delegationId:payload.delegationId,actorId:i.user.id});
+        await adminLog('PROXY RECOVERY REVOKED: '+delegation.id+' user '+delegation.discord_user_id+' by '+i.user.id);
+        return i.editReply('本人確認が完了し、代理権限を失効しました。対象ID：'+delegation.discord_user_id);
+      }
+      if(verification.action==='admin_recovery_task_approve'){
+        const task=await approveRecoveryTask({taskId:payload.taskId,actorId:i.user.id});
+        await adminLog('RECOVERY TASK FINALLY APPROVED / REPORT CREATED: '+task.id+' by '+i.user.id);
+        return i.editReply('本人確認が完了し、復旧タスクを最終承認しました。復旧報告書ID：'+task.id);
+      }
+      if(verification.action==='admin_incident_update'){
+        const incident=await updateIncident({incidentId:payload.incidentId,actorId:i.user.id,status:payload.status,rootCause:payload.rootCause,impact:payload.impact,prevention:payload.prevention,stoppedAt:payload.stoppedAt});
+        await adminLog('INCIDENT UPDATED: '+incident.id+' status '+incident.status+' by '+i.user.id);
+        return i.editReply('本人確認が完了し、障害記録を更新しました。\nID：'+incident.id+'\n状態：'+incident.status);
+      }
+      if(verification.action==='admin_backup_run'){
+        const result=await createManualBackup(i.user.id);
+        await adminLog('DATABASE BACKUP COMPLETED: '+result.id+' size='+result.sizeBytes);
+        return i.editReply('本人確認が完了し、暗号化バックアップを作成しました。\nID：'+result.id+'\nサイズ：'+(result.sizeBytes/1024/1024).toFixed(2)+' MB\nSHA-256：'+result.checksum);
+      }
       return i.editReply('確認コードの操作内容が一致しません。操作を中断しました。');
     }
     if(i.isModalSubmit()&&i.customId.startsWith('blog:reject-reason:')){
