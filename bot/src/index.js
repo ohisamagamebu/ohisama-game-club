@@ -85,7 +85,8 @@ app.post('/api/blogs/:identifier/view',async(req,res)=>{
     res.setHeader('Cache-Control','no-store');
     return res.status(202).json({counted:result.counted});
   }catch(error){
-    return res.status(400).json({error:String(error.message||'閲覧記録を保存できませんでした。').slice(0,200)});
+    console.error('[blog view api]',error);
+    return res.status(500).json({error:'閲覧記録を保存できませんでした。'});
   }
 });
 function isAdmin(memberOrInteraction){
