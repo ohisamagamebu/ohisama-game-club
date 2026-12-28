@@ -5,7 +5,13 @@ const TASK_PERMISSION = 'recovery:tasks';
 
 async function assertRoleChangesEnabled(db) {
   const stop = await db.query("SELECT value FROM system_settings WHERE key='emergency_stop' FOR SHARE");
-  if (stop.rows[0]?.value?.enabled === true) {
+  const setting = stop.rows[0]?.value;
+  // Fail closed: missing or malformed emergency-stop state must not allow
+  // privilege grants or revocations to proceed under uncertain conditions.
+  if (!setting || typeof setting !== 'object' || typeof setting.enabled !== 'boolean') {
+    throw new Error('緊急停止設定を確認できないため、安全のため代理権限の変更を停止しました。');
+  }
+  if (setting.enabled) {
     throw new Error('緊急停止中は代理権限の変更を実行できません。');
   }
 }
