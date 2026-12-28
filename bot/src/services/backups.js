@@ -1,4 +1,4 @@
-import { randomUUID, createCipheriv, createDecipheriv, createHash } from 'node:crypto';
+import { randomUUID, randomBytes, createCipheriv, createDecipheriv, createHash } from 'node:crypto';
 import { mkdtemp, open, rm, stat, writeFile } from 'node:fs/promises';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -89,11 +89,11 @@ export async function createManualBackup(actorId) {
     const dumpInfo = await stat(dumpPath);
     if (dumpInfo.size < 1 || dumpInfo.size > MAX_BACKUP_BYTES) throw new Error('バックアップサイズが許容範囲外です。');
 
-    const iv = Buffer.from(randomUUID().replaceAll('-', '').slice(0, 24), 'hex');
+    const iv = randomBytes(12);
     const cipher = createCipheriv('aes-256-gcm', key, iv);
     await pipeline(createReadStream(dumpPath), cipher, createWriteStream(encryptedPath, { mode: 0o600 }));
     const authTag = cipher.getAuthTag();
-    const header = Buffer.from(MAGIC + ':' + iv.toString('hex') + ':' + authTag.toString('hex') + '\\n', 'utf8');
+    const header = Buffer.from(MAGIC + ':' + iv.toString('hex') + ':' + authTag.toString('hex') + '\n', 'utf8');
     await writeFile(fullPath, header, { mode: 0o600 });
     const hash = createHash('sha256');
     hash.update(header);
@@ -116,9 +116,9 @@ export async function createManualBackup(actorId) {
     });
     await pool.query(
       "INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,after_state,success) VALUES($1,'backup.manual_create','backup_run',$2,$3::jsonb,true)",
-      [actorId, id, JSON.stringify({ storageKey, checksum, sizeBytes: full.length })]
+      [actorId, id, JSON.stringify({ storageKey, checksum, sizeBytes: fullInfo.size })]
     );
-    return { id, storageKey, checksum, sizeBytes: full.length };
+    return { id, storageKey, checksum, sizeBytes: fullInfo.size };
   } catch (error) {
     if (runCreated) await updateRun(id, 'failed', { detail: { error: String(error.message || error).slice(0,1000) } }).catch(() => {});
     throw error;
