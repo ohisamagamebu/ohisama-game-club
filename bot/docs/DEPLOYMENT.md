@@ -10,6 +10,8 @@
 - Discord Application / Bot と導入先Guild
 - Bot/API用のHTTPSドメイン。GitHub Pagesのドメインとは分ける
 
+`TRUST_PROXY_HOPS` は、管理下にあるリバースプロキシの段数だけを指定します。プロキシ構成を確認せずに値を増やすと、クライアントIPを偽装できる構成になるおそれがあります。直結構成では `0` のままにしてください。
+
 Bot/APIはGitHub Pagesでは実行できません。GitHub Pagesは既存の静的サイトを配信し、Bot/APIだけをコンテナホストへ配置します。
 
 ## 2. Secret・環境変数
@@ -38,6 +40,7 @@ Bot/APIはGitHub Pagesでは実行できません。GitHub Pagesは既存の静�
 | PUBLIC_SITE_ORIGIN | 公開サイトのOrigin。通常 https://ohisamagamebu.github.io |
 | PUBLIC_SITE_HEALTH_URL | 任意。再開後監視で確認する公開サイト/APIのHTTPSヘルスURL |
 | PORT | API待受ポート。通常 3000 |
+| TRUST_PROXY_HOPS | 信頼するリバースプロキシの段数。直結なら 0、信頼できるプロキシ1段の背後なら 1。実際の構成に合わせる |
 
 OTP_PEPPER と BACKUP_ENCRYPTION_KEY は別々に生成します。生成例：
 
