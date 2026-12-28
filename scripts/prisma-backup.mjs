@@ -36,7 +36,7 @@ async function main() {
     await decryptBackupFile(input, output, key);
     const info = await stat(output);
     if (info.size < 1) throw new Error("Decrypted backup is empty.");
-    process.stdout.write(JSON.stringify({ decrypted: true, dumpBytes: info.size }) + "\\n");
+    process.stdout.write(JSON.stringify({ decrypted: true, dumpBytes: info.size }) + "\n");
     return;
   }
   if (command === "verify") {
