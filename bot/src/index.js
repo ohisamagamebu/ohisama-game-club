@@ -8,7 +8,7 @@ import {getPublishedBlogPost} from './services/blog-public.js';
 import {addDraftImage,approvePost,editPostForReapproval,listMyDrafts,publishDueScheduledPosts,requestRepublishPost,rejectPost,removeDraftImage,replaceDraftImage,saveDraft,submitDraftForApproval,submitPost,unpublishPost,updateDraft} from './services/blog.js';
 import {issueOtpChallenge,invalidateOtpChallenge,verifyOtpChallenge} from './services/otp.js';
 import {grantRecoveryProxy,hasProxyPermission,listProxyDelegations,revokeProxyDelegation} from './services/delegations.js';
-import {approveRecoveryTask,assignRecoveryTask,completeRecoveryTask,createIncident,createRecoveryTask,getRecoveryReport,listIncidents,listRecoveryTasks,processRecoveryTaskDeadlines,testRecoveryTask,updateIncident,updateRecoveryTask} from './services/recovery.js';
+import {approveRecoveryTask,assignRecoveryTask,completeRecoveryTask,createIncident,createRecoveryTask,getRecoveryReport,listIncidents,listRecoveryTaskAssignments,listRecoveryTasks,processRecoveryTaskDeadlines,testRecoveryTask,updateIncident,updateRecoveryTask} from './services/recovery.js';
 import {createAutomaticBackup,createManualBackup,expireOldBackups,listBackups,previewBackupRestore,verifyBackup} from './services/backups.js';
 
 const client=new Client({intents:[GatewayIntentBits.Guilds,GatewayIntentBits.GuildMembers]});
@@ -506,6 +506,25 @@ client.on(Events.InteractionCreate,async i=>{
       }
       if(chunk)chunks.push(chunk);
       await i.reply({content:chunks[0],ephemeral:true,allowedMentions:{parse:[]}});
+      for(const extra of chunks.slice(1))await i.followUp({content:extra,ephemeral:true,allowedMentions:{parse:[]}});
+      return;
+    }
+    if(i.isChatInputCommand()&&i.commandName==='recovery-task-history'){
+      if(!isAdmin(i)&&!await hasProxyPermission(i.user.id,'recovery:tasks'))return i.reply({content:'復旧タスク閲覧権限が必要です。',ephemeral:true});
+      await i.deferReply({ephemeral:true});
+      const result=await listRecoveryTaskAssignments(i.options.getString('task-id',true),i.options.getInteger('limit')||20);
+      if(!result.history.length)return i.editReply('「'+result.task.title+'」の担当変更履歴はありません。');
+      const lines=result.history.map((h,index)=>{
+        const before=Array.isArray(h.previous_assignees)&&h.previous_assignees.length?h.previous_assignees.map(id=>'<@'+id+'>').join(', '):'未割当';
+        const after=Array.isArray(h.new_assignees)&&h.new_assignees.length?h.new_assignees.map(id=>'<@'+id+'>').join(', '):'未割当';
+        const label=h.event_type==='created'?'作成時の担当':'担当変更';
+        return '**'+(index+1)+'. '+label+'**\n'+before+' → '+after+'\n操作：'+(h.actor_discord_id?'<@'+h.actor_discord_id+'>':'システム')+'\n日時：'+new Date(h.created_at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'});
+      });
+      const chunks=[];
+      let current='**担当履歴：'+result.task.title+'**\nタスクID：'+result.task.id+'\n\n';
+      for(const line of lines){if((current+'\n\n'+line).length>1800){chunks.push(current);current=line;}else current+=(current.endsWith('\n\n')?'':'\n\n')+line;}
+      if(current)chunks.push(current);
+      await i.editReply({content:chunks[0],allowedMentions:{parse:[]}});
       for(const extra of chunks.slice(1))await i.followUp({content:extra,ephemeral:true,allowedMentions:{parse:[]}});
       return;
     }
