@@ -124,7 +124,8 @@ async function handleDiscordInteraction(request, env, ctx) {
         content = "下書き一覧を取得できませんでした。データベース設定を確認してください。";
       }
       const url = `https://discord.com/api/v10/webhooks/${encodeURIComponent(interaction.application_id)}/${encodeURIComponent(interaction.token)}/messages/@original`;
-      await fetch(url, {
+      const discordFetch = typeof env.DISCORD_API_FETCH === "function" ? env.DISCORD_API_FETCH : fetch;
+      await discordFetch(url, {
         method: "PATCH",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ content, allowed_mentions: { parse: [] } })
