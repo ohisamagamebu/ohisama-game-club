@@ -24,6 +24,7 @@ tests pass.
 - Incident creation/updates, enhanced-monitoring guardrails, recovery task assignment/history, assignee-only progress/completion, independent retesting, and OTP-protected final approval.
 - Emergency-stop activation/status, recovery-progress updates, time-limited delegated recovery scopes with OTP-protected grant/revoke, and recent audit-log lookup.
 - Emergency-resume requests with safety confirmation, a separate administrator's approval/rejection, OTP verification, and a 24-hour monitoring window recorded against the incident.
+- Website member administration: private member listing (including inactive profiles), create/edit/publication status changes with OTP, HTTPS-only X/YouTube URL host allowlists, emergency-stop enforcement, and audit records.
 - Database health check and unit tests for signatures, API routes,
   authorization, storage validation, OTP, and scheduled handlers.
 
