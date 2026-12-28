@@ -260,6 +260,7 @@ export async function addDraftImage({ postId, actorId, attachment }) {
     );
     if (!slot.rows[0]) throw new Error('下書きの写真は最大10枚です。先に不要な写真を削除してください。');
     const position = slot.rows[0].position;
+    const beforeCount = await client.query('SELECT COUNT(*)::int AS count FROM blog_images WHERE post_id=$1', [postId]);
     uploaded = await uploadImage(attachment, postId, position);
     await client.query(
       'INSERT INTO blog_images (post_id,object_key,public_url,content_type,byte_size,position) VALUES ($1,$2,$3,$4,$5,$6)',
@@ -268,11 +269,12 @@ export async function addDraftImage({ postId, actorId, attachment }) {
     await client.query('UPDATE blog_posts SET updated_at=NOW() WHERE id=$1', [postId]);
     await writeAudit(client, {
       actorId, action: 'blog.draft_image_add', targetId: postId,
-      beforeState: { imageCount: null }, afterState: { addedPosition: position }
+      beforeState: { imageCount: beforeCount.rows[0].count }, afterState: { imageCount: beforeCount.rows[0].count + 1, addedPosition: position }
     });
+    const imageCount = beforeCount.rows[0].count + 1;
     await client.query('COMMIT');
     committed = true;
-    return { position, imageCount: (await pool.query('SELECT COUNT(*)::int AS count FROM blog_images WHERE post_id=$1', [postId])).rows[0].count };
+    return { position, imageCount };
   } catch (error) {
     if (!committed && uploaded) {
       const rolledBack = await client.query('ROLLBACK').then(() => true).catch(() => false);
