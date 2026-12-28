@@ -41,7 +41,8 @@
 - `DATABASE_URL`
 - `DATABASE_SSL=true`
 - `DATABASE_SSL_REJECT_UNAUTHORIZED=true`（DBプロバイダーの証明書要件を確認）
-- `S3_ENDPOINT`\n- `S3_PUBLIC_BASE_URL`（画像をブラウザーへ配信する公開URLのバケットルート。HTTPS必須）
+- `S3_ENDPOINT`
+- `S3_PUBLIC_BASE_URL`（画像をブラウザーへ配信する公開URLのバケットルート。HTTPS必須）
 - `S3_REGION`
 - `S3_BUCKET`
 - `S3_ACCESS_KEY_ID`
