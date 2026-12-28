@@ -3,16 +3,16 @@ import { pool } from '../db.js';
 const SEVERITY_DAYS = { urgent: 1, important: 3, normal: 7, minor: 30 };
 const VALID_SEVERITIES = new Set(Object.keys(SEVERITY_DAYS));
 
-export async function createRecoveryTask({ title, description, severity = 'normal', assigneeId, actorId }) {
+export async function createRecoveryTask({ title, description, severity = 'normal', assigneeId, actorId, incidentId }) {
   const cleanTitle = String(title || '').trim();
   if (!cleanTitle || cleanTitle.length > 120) throw new Error('タスク名は1〜120文字で入力してください。');
   if (!VALID_SEVERITIES.has(severity)) throw new Error('重要度が不正です。');
   if (!actorId) throw new Error('作成者を確認できません。');
   const result = await pool.query(
-    `INSERT INTO development_tasks(title,description,status,severity,assignees,due_at,created_by_discord_id)
-     VALUES($1,$2,'not_started',$3,$4::jsonb,NOW()+($5::int * INTERVAL '1 day'),$6)
+    `INSERT INTO development_tasks(title,description,status,severity,assignees,due_at,created_by_discord_id,incident_id)
+     VALUES($1,$2,'not_started',$3,$4::jsonb,NOW()+($5::int * INTERVAL '1 day'),$6,$7)
      RETURNING *`,
-    [cleanTitle, String(description || '').trim().slice(0,2000), severity, JSON.stringify(assigneeId ? [assigneeId] : []), SEVERITY_DAYS[severity], actorId]
+    [cleanTitle, String(description || '').trim().slice(0,2000), severity, JSON.stringify(assigneeId ? [assigneeId] : []), SEVERITY_DAYS[severity], actorId, incidentId || null]
   );
   const task = result.rows[0];
   await pool.query(
@@ -57,7 +57,7 @@ export async function updateRecoveryTask({ taskId, actorId, status, progress }) 
     if (!assigned) throw new Error('タスク担当者のみ進捗を更新できます。');
     if (['awaiting_test','verified','approved'].includes(task.status)) throw new Error('完了報告後のタスクは進捗変更できません。');
     const result = await db.query(
-      'UPDATE development_tasks SET status=$2,description=CASE WHEN $3::text IS NULL OR $3::text=\'\' THEN description ELSE LEFT($3,2000) END,updated_at=NOW() WHERE id=$1 RETURNING *',
+      'UPDATE development_tasks SET status=$2,progress_note=CASE WHEN $3::text IS NULL OR $3::text=\'\' THEN description ELSE LEFT($3,2000) END,updated_at=NOW() WHERE id=$1 RETURNING *',
       [taskId, status, String(progress || '').trim()]
     );
     await db.query(
@@ -130,7 +130,7 @@ export async function approveRecoveryTask({ taskId, actorId }) {
   const db = await pool.connect();
   try {
     await db.query('BEGIN');
-    const found = await db.query('SELECT * FROM development_tasks WHERE id=$1 FOR UPDATE', [taskId]);
+    const found = await db.query('SELECT t.*,i.root_cause,i.impact,i.stopped_at,i.recovered_at,i.prevention FROM development_tasks t LEFT JOIN incidents i ON i.id=t.incident_id WHERE t.id=$1 FOR UPDATE OF t', [taskId]);
     const task = found.rows[0];
     if (!task || task.status !== 'verified') throw new Error('第三者テスト合格済みのタスクだけ最終承認できます。');
     if (task.created_by_discord_id === actorId || task.completed_by_discord_id === actorId || task.tested_by_discord_id === actorId) {
@@ -142,9 +142,9 @@ export async function approveRecoveryTask({ taskId, actorId }) {
     );
     const updated = approved.rows[0];
     await db.query(
-      `INSERT INTO recovery_reports(task_id,title,severity,summary,completion_report,test_result,created_by_discord_id,completed_by_discord_id,tested_by_discord_id,approved_by_discord_id)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-      [taskId, updated.title, updated.severity, updated.description || '', updated.completion_report || '', updated.test_result || '', updated.created_by_discord_id, updated.completed_by_discord_id, updated.tested_by_discord_id, actorId, updated.incident_id || null]
+      `INSERT INTO recovery_reports(task_id,incident_id,title,severity,summary,completion_report,test_result,created_by_discord_id,completed_by_discord_id,tested_by_discord_id,approved_by_discord_id,root_cause,impact,stopped_at,recovered_at,prevention,recovery_work)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
+      [taskId, updated.incident_id || null, updated.title, updated.severity, updated.description || '', updated.completion_report || '', updated.test_result || '', updated.created_by_discord_id, updated.completed_by_discord_id, updated.tested_by_discord_id, actorId, updated.root_cause || null, updated.impact || null, updated.stopped_at || null, updated.recovered_at || null, updated.prevention || null, updated.completion_report || '']
     );
     await db.query(
       "INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,after_state,success) VALUES($1,'recovery.task_approve','development_task',$2,$3::jsonb,true)",
