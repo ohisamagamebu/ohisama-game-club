@@ -115,7 +115,7 @@
         const latest=filtered[0];
         latestBlog.innerHTML=latest ? `<a class="blog-feature" href="${blogUrl(latest.id)}"><div class="blog-feature-photo">${blogImage(latest)}</div><div class="blog-feature-copy"><p class="eyebrow">${latest.official?'OFFICIAL BLOG':'MEMBER BLOG'}</p><h3>${esc(latest.title)}</h3><p>${esc(latest.summary || '')}</p><div class="blog-feature-meta"><span>${esc(latest.author || 'おひさまゲーム部')}</span><time>${dateFmt(latest.date)}</time></div><b>記事を読む →</b></div></a>` : '<p class="empty-state">このメンバーのブログはまだありません。</p>';
       }
-      if(blogGrid) blogGrid.innerHTML=filtered.map(blogArchiveCard).join('') || '<p class="empty-state">ブログ記事を準備中です。</p>';
+      if(blogGrid) blogGrid.innerHTML=filtered.slice(0,10).map(blogArchiveCard).join('') || '<p class="empty-state">ブログ記事を準備中です。</p>';
     };
     if(memberFilter) {
       memberFilter.innerHTML='<option value="all">すべてのブログ</option><option value="official">おひさまゲーム部 公式</option>'+members.map(m=>`<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('');
