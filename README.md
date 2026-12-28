@@ -42,3 +42,7 @@ Bot/APIの本番導入手順、必要なSecret、Discord設定、リリース前
 
 ## Discordブログとの連携
 `data/blog-config.json` の `apiBaseUrl` に、Bot/APIをHTTPSで公開したURL（例: `https://blog-api.example.com`）を設定すると、HOMEとBLOG一覧・記事詳細が承認済みブログAPIから記事を取得します。空欄の場合は従来の `data/blog.json` を表示するため、APIの準備中も既存サイトを表示できます。API側の `PUBLIC_SITE_ORIGIN` にはGitHub Pagesのオリジン `https://ohisamagamebu.github.io` を設定してください。
+
+## リリース準備状況
+- 現在は開発ブランチでの検証段階です。本番公開の可否、必要な環境・Secret、実機確認項目は [本番リリース準備チェックリスト](bot/docs/PRODUCTION_READINESS.md) を参照してください。
+- CIの成功はコード検証の結果であり、本番環境での接続・バックアップ復元・Discord実機動作を保証するものではありません。
