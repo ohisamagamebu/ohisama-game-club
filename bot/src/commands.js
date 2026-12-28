@@ -1,5 +1,8 @@
 import { SlashCommandBuilder } from 'discord.js';
 export const commands = [
+  new SlashCommandBuilder().setName('emergency-stop').setDescription('システムを緊急停止します（管理者専用）')
+    .addStringOption(o=>o.setName('reason').setDescription('停止理由').setMaxLength(500).setRequired(true)),
+  new SlashCommandBuilder().setName('emergency-status').setDescription('緊急停止状態を確認します'),
   new SlashCommandBuilder().setName('panel').setDescription('おひさまゲーム部の管理パネルを開きます'),
   new SlashCommandBuilder().setName('blog-submit').setDescription('ブログ記事を承認申請します')
     .addStringOption(o=>o.setName('title').setDescription('タイトル（100文字以内）').setMaxLength(100).setRequired(true))
