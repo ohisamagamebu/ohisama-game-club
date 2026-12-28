@@ -242,6 +242,88 @@ export async function submitDraftForApproval({postId,actorId,scheduledAt}) {
   finally{client.release();}
 }
 
+export async function addDraftImage({ postId, actorId, attachment }) {
+  const client = await pool.connect();
+  let uploaded = null;
+  let committed = false;
+  try {
+    await client.query('BEGIN');
+    await assertWritesEnabled(client);
+    const draft = await client.query(
+      "SELECT id FROM blog_posts WHERE id=$1 AND author_discord_id=$2 AND status='draft' FOR UPDATE",
+      [postId, actorId]
+    );
+    if (!draft.rows[0]) throw new Error('自分の下書きが見つかりません。');
+    const slot = await client.query(
+      "SELECT candidate AS position FROM generate_series(0,9) AS candidate WHERE NOT EXISTS (SELECT 1 FROM blog_images WHERE post_id=$1 AND position=candidate) ORDER BY candidate LIMIT 1",
+      [postId]
+    );
+    if (!slot.rows[0]) throw new Error('下書きの写真は最大10枚です。先に不要な写真を削除してください。');
+    const position = slot.rows[0].position;
+    uploaded = await uploadImage(attachment, postId, position);
+    await client.query(
+      'INSERT INTO blog_images (post_id,object_key,public_url,content_type,byte_size,position) VALUES ($1,$2,$3,$4,$5,$6)',
+      [postId, uploaded.key, uploaded.url, uploaded.contentType, uploaded.size, uploaded.position]
+    );
+    await client.query('UPDATE blog_posts SET updated_at=NOW() WHERE id=$1', [postId]);
+    await writeAudit(client, {
+      actorId, action: 'blog.draft_image_add', targetId: postId,
+      beforeState: { imageCount: null }, afterState: { addedPosition: position }
+    });
+    await client.query('COMMIT');
+    committed = true;
+    return { position, imageCount: (await pool.query('SELECT COUNT(*)::int AS count FROM blog_images WHERE post_id=$1', [postId])).rows[0].count };
+  } catch (error) {
+    if (!committed && uploaded) {
+      const rolledBack = await client.query('ROLLBACK').then(() => true).catch(() => false);
+      if (rolledBack) await s3.send(new DeleteObjectCommand({ Bucket: config.s3Bucket, Key: uploaded.key })).catch(() => {});
+    } else if (!committed) {
+      await client.query('ROLLBACK').catch(() => {});
+    }
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export async function removeDraftImage({ postId, actorId, position }) {
+  const slot = Number(position);
+  if (!Number.isInteger(slot) || slot < 0 || slot > 9) throw new Error('写真番号は0〜9で指定してください。');
+  const client = await pool.connect();
+  let removed = null;
+  try {
+    await client.query('BEGIN');
+    await assertWritesEnabled(client);
+    const draft = await client.query(
+      "SELECT id FROM blog_posts WHERE id=$1 AND author_discord_id=$2 AND status='draft' FOR UPDATE",
+      [postId, actorId]
+    );
+    if (!draft.rows[0]) throw new Error('自分の下書きが見つかりません。');
+    const found = await client.query(
+      'SELECT object_key,position FROM blog_images WHERE post_id=$1 AND position=$2 FOR UPDATE',
+      [postId, slot]
+    );
+    removed = found.rows[0];
+    if (!removed) throw new Error('指定した番号の写真が見つかりません。');
+    await client.query('DELETE FROM blog_images WHERE post_id=$1 AND position=$2', [postId, slot]);
+    await client.query('UPDATE blog_posts SET updated_at=NOW() WHERE id=$1', [postId]);
+    await writeAudit(client, {
+      actorId, action: 'blog.draft_image_remove', targetId: postId,
+      beforeState: { removedPosition: slot }, afterState: { imageRemoved: true }
+    });
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+  await s3.send(new DeleteObjectCommand({ Bucket: config.s3Bucket, Key: removed.object_key })).catch(error => {
+    console.error('[draft image cleanup]', error);
+  });
+  return { position: slot };
+}
+
 export async function listMyDrafts(actorId,limit=10,offset=0) {
   const safeLimit=Math.max(1,Math.min(20,Number(limit)||10));
   const safeOffset=Math.max(0,Math.min(1000000,Number(offset)||0));
