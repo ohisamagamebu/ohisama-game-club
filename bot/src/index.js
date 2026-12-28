@@ -7,7 +7,7 @@ import {audit} from './services/audit.js';
 import {addDraftImage,approvePost,editPostForReapproval,listMyDrafts,publishDueScheduledPosts,rejectPost,removeDraftImage,replaceDraftImage,saveDraft,submitDraftForApproval,submitPost,updateDraft} from './services/blog.js';
 import {issueOtpChallenge,invalidateOtpChallenge,verifyOtpChallenge} from './services/otp.js';
 import {grantRecoveryProxy,hasProxyPermission,listProxyDelegations,revokeProxyDelegation} from './services/delegations.js';
-import {approveRecoveryTask,assignRecoveryTask,completeRecoveryTask,createRecoveryTask,listRecoveryTasks,processRecoveryTaskDeadlines,testRecoveryTask,updateRecoveryTask} from './services/recovery.js';
+import {approveRecoveryTask,assignRecoveryTask,completeRecoveryTask,createIncident,createRecoveryTask,getRecoveryReport,listIncidents,listRecoveryTasks,processRecoveryTaskDeadlines,testRecoveryTask,updateIncident,updateRecoveryTask} from './services/recovery.js';
 import {createAutomaticBackup,createManualBackup,expireOldBackups,listBackups,previewBackupRestore,verifyBackup} from './services/backups.js';
 
 const client=new Client({intents:[GatewayIntentBits.Guilds,GatewayIntentBits.GuildMembers]});
@@ -373,10 +373,38 @@ client.on(Events.InteractionCreate,async i=>{
       return i.editReply('🚨 緊急停止を有効にしました。ブログ投稿・承認・却下は停止し、公開サイトの閲覧APIは継続します。解除は別管理者の承認フローを通すまで実行できません。');
     }
 
+    if(i.isChatInputCommand()&&i.commandName==='incident-create'){
+      if(!isAdmin(i))return i.reply({content:'障害記録の作成は管理者専用です。',ephemeral:true});
+      await i.deferReply({ephemeral:true});
+      const incident=await createIncident({severity:i.options.getString('severity',true),summary:i.options.getString('summary',true),rootCause:i.options.getString('cause',true),impact:i.options.getString('impact',true),actorId:i.user.id});
+      await adminLog('INCIDENT CREATED: '+incident.id+' by '+i.user.id);
+      return i.editReply('障害記録を作成しました。\\nID：'+incident.id+'\\n重要度：'+incident.severity+'\\n※停止時刻を記録しました。復旧タスク作成時にこのIDを関連付けてください。');
+    }
+    if(i.isChatInputCommand()&&i.commandName==='incident-update'){
+      if(!isAdmin(i))return i.reply({content:'障害記録の更新は管理者専用です。',ephemeral:true});
+      await i.deferReply({ephemeral:true});
+      const incident=await updateIncident({incidentId:i.options.getString('incident-id',true),actorId:i.user.id,status:i.options.getString('status',true),rootCause:i.options.getString('cause',true),impact:i.options.getString('impact',true),prevention:i.options.getString('prevention',true)});
+      await adminLog('INCIDENT UPDATED: '+incident.id+' status '+incident.status+' by '+i.user.id);
+      return i.editReply('障害記録を更新しました。\\nID：'+incident.id+'\\n状態：'+incident.status+'\\n'+(incident.recovered_at?'復旧時刻：'+new Date(incident.recovered_at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'}):''));
+    }
+    if(i.isChatInputCommand()&&i.commandName==='incident-list'){
+      if(!isAdmin(i))return i.reply({content:'障害記録の閲覧は管理者専用です。',ephemeral:true});
+      const rows=await listIncidents(i.options.getInteger('limit')||10);
+      const body=rows.length?rows.map(x=>'**'+x.summary+'**\\nID：'+x.id+'\\n重要度：'+x.severity+' / 状態：'+x.status+'\\n検知：'+new Date(x.detected_at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})+'\\n停止：'+(x.stopped_at?new Date(x.stopped_at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'}):'未記録')+' / 復旧：'+(x.recovered_at?new Date(x.recovered_at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'}):'未復旧')).join('\\n\\n'):'障害記録はありません。';
+      return i.reply({content:body.slice(0,1900),ephemeral:true});
+    }
+    if(i.isChatInputCommand()&&i.commandName==='recovery-report'){
+      if(!isAdmin(i))return i.reply({content:'復旧報告書の閲覧は管理者専用です。',ephemeral:true});
+      await i.deferReply({ephemeral:true});
+      const r=await getRecoveryReport(i.options.getString('report-id',true));
+      const body='【復旧報告書】\\n'+r.task_title+'\\n報告書ID：'+r.id+'\\n障害：'+(r.incident_summary||'未関連付け')+'\\n重要度：'+r.severity+'\\n原因：'+(r.root_cause||'未記録')+'\\n影響：'+(r.impact||'未記録')+'\\n停止：'+(r.stopped_at?new Date(r.stopped_at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'}):'未記録')+'\\n復旧：'+(r.recovered_at?new Date(r.recovered_at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'}):'未記録')+'\\n作業：'+(r.recovery_work||r.completion_report||'未記録')+'\\nテスト：'+(r.test_result||'未記録')+'\\n再発防止：'+(r.prevention||'未記録')+'\\n承認者：'+r.approved_by_discord_id;
+      return i.editReply(body.slice(0,1900));
+    }
+
     if(i.isChatInputCommand()&&i.commandName==='recovery-task-create'){
       if(!isAdmin(i))return i.reply({content:'管理者専用機能です。',ephemeral:true});
       await i.deferReply({ephemeral:true});
-      const task=await createRecoveryTask({title:i.options.getString('title',true),description:i.options.getString('description')||'',severity:i.options.getString('severity',true),assigneeId:i.options.getUser('assignee')?.id,actorId:i.user.id});
+      const task=await createRecoveryTask({title:i.options.getString('title',true),description:i.options.getString('description')||'',severity:i.options.getString('severity',true),assigneeId:i.options.getUser('assignee')?.id,actorId:i.user.id,incidentId:i.options.getString('incident-id')||null});
       await adminLog('RECOVERY TASK CREATED: '+task.id+' by '+i.user.id);
       return i.editReply('復旧タスクを作成しました。\nID：'+task.id+'\n期限：'+new Date(task.due_at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})+'\n担当：'+(i.options.getUser('assignee')?.tag||'未割当'));
     }
