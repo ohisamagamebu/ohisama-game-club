@@ -9,8 +9,8 @@ test('incident-linked recovery workflow enforces independent review and snapshot
   const { approvePost, requestRepublishPost, unpublishPost } = await import('../src/services/blog.js');
   const { getPublishedBlogPost } = await import('../src/services/blog-public.js');
   const {
-    approveRecoveryTask, completeRecoveryTask, createIncident, createRecoveryTask,
-    getRecoveryReport, testRecoveryTask, updateIncident, updateRecoveryTask
+    approveRecoveryTask, assignRecoveryTask, completeRecoveryTask, createIncident, createRecoveryTask,
+    getRecoveryReport, listRecoveryTaskAssignments, testRecoveryTask, updateIncident, updateRecoveryTask
   } = await import('../src/services/recovery.js');
   let incidentId = null;
   let taskId = null;
@@ -97,8 +97,25 @@ test('incident-linked recovery workflow enforces independent review and snapshot
     });
     taskId = task.id;
 
-    await updateRecoveryTask({ taskId, actorId: 'ci-worker', status: 'in_progress', progress: 'CI work started' });
-    await completeRecoveryTask({ taskId, actorId: 'ci-worker', report: 'CI recovery work completed' });
+    const initialAssignments = await listRecoveryTaskAssignments(taskId);
+    assert.equal(initialAssignments.history.length, 1, 'initial task assignment must be recorded');
+    assert.equal(initialAssignments.history[0].event_type, 'created');
+    assert.deepEqual(initialAssignments.history[0].new_assignees, ['ci-worker']);
+
+    await assignRecoveryTask({ taskId, assigneeId: 'ci-worker-next', actorId: 'ci-reassign-admin' });
+    await assignRecoveryTask({ taskId, assigneeId: 'ci-worker-next', actorId: 'ci-reassign-admin' });
+    const reassignmentHistory = await listRecoveryTaskAssignments(taskId);
+    assert.equal(reassignmentHistory.history.length, 2, 'repeating the same assignment must not create duplicate history');
+    assert.deepEqual(reassignmentHistory.history[0].previous_assignees, ['ci-worker']);
+    assert.deepEqual(reassignmentHistory.history[0].new_assignees, ['ci-worker-next']);
+    assert.equal(reassignmentHistory.history[0].actor_discord_id, 'ci-reassign-admin');
+
+    await assert.rejects(
+      updateRecoveryTask({ taskId, actorId: 'ci-worker', status: 'in_progress', progress: 'former assignee must be blocked' }),
+      /タスク担当者のみ/
+    );
+    await updateRecoveryTask({ taskId, actorId: 'ci-worker-next', status: 'in_progress', progress: 'CI work started after reassignment' });
+    await completeRecoveryTask({ taskId, actorId: 'ci-worker-next', report: 'CI recovery work completed' });
     await assert.rejects(
       testRecoveryTask({ taskId, actorId: 'ci-worker', passed: true, resultText: 'self-test must fail' }),
       /完了報告者本人/
