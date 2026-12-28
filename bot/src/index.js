@@ -65,7 +65,10 @@ async function adminLog(text){
   const ch=await client.channels.fetch(config.logChannelId).catch(()=>null);
   if(ch?.isTextBased()) await ch.send({content:text}).catch(console.error);
 }
+let enhancedMonitoringRunning=false;
 async function runEnhancedMonitoring(){
+  if(enhancedMonitoringRunning)return;
+  enhancedMonitoringRunning=true;
   try{
     const active=await query("SELECT id,summary,monitoring_until,monitoring_last_check_at,monitoring_alert_count FROM incidents WHERE status='monitoring' AND monitoring_until IS NOT NULL ORDER BY monitoring_until ASC LIMIT 20");
     if(!active.rows.length)return;
@@ -118,6 +121,7 @@ async function runEnhancedMonitoring(){
       }
     }
   }catch(error){console.error('[post-recovery monitoring]',error);}
+  finally{enhancedMonitoringRunning=false;}
 }
 async function activateEmergencyStop(actorId,reason){
   const db=await pool.connect();
