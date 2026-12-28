@@ -94,6 +94,114 @@ async function sendReview(interaction,post){
   );
   await ch.send({embeds:[embed],components:[row]});
 }
+async function createEmergencyReleaseRequest(actorId,reason){
+  const db=await pool.connect();
+  try{
+    await db.query('BEGIN');
+    const stop=await db.query("SELECT value FROM system_settings WHERE key='emergency_stop' FOR SHARE");
+    if(stop.rows[0]?.value?.enabled!==true) throw new Error('緊急停止は有効になっていません。');
+    const existing=await db.query(
+      "SELECT * FROM approval_requests WHERE target_type='emergency_stop_release' AND target_id='emergency_stop' AND status='pending' AND expires_at>NOW() ORDER BY created_at DESC LIMIT 1"
+    );
+    if(existing.rows[0]){
+      await db.query('COMMIT');
+      return {created:false,request:existing.rows[0]};
+    }
+    const details={reason,safetyConfirmed:true};
+    const result=await db.query(
+      "INSERT INTO approval_requests (target_type,target_id,requested_by_discord_id,required_approvals,status,expires_at,request_details) VALUES ('emergency_stop_release','emergency_stop',$1,1,'pending',NOW()+interval '24 hours',$2::jsonb) RETURNING *",
+      [actorId,JSON.stringify(details)]
+    );
+    const request=result.rows[0];
+    await db.query(
+      "INSERT INTO audit_logs (actor_discord_id,action,target_type,target_id,after_state,success,detail) VALUES ($1,'system.emergency_resume_requested','approval_request',$2,$3::jsonb,true,$4)",
+      [actorId,request.id,JSON.stringify({status:'pending',expiresAt:request.expires_at,safetyConfirmed:true}),reason]
+    );
+    await db.query('COMMIT');
+    return {created:true,request};
+  }catch(error){
+    await db.query('ROLLBACK').catch(()=>{});
+    throw error;
+  }finally{db.release();}
+}
+
+async function decideEmergencyRelease(requestId,actorId,decision){
+  const db=await pool.connect();
+  try{
+    await db.query('BEGIN');
+    const found=await db.query('SELECT * FROM approval_requests WHERE id=$1 AND target_type=$2 FOR UPDATE',[requestId,'emergency_stop_release']);
+    const request=found.rows[0];
+    if(!request) throw new Error('解除申請が見つかりません。');
+    if(request.status!=='pending') throw new Error('この解除申請はすでに処理済みです。');
+    if(request.requested_by_discord_id===actorId) throw new Error('申請者本人は自分の解除申請を承認・却下できません。');
+    if(new Date(request.expires_at).getTime()<=Date.now()){
+      await db.query("UPDATE approval_requests SET status='expired',completed_at=NOW() WHERE id=$1",[requestId]);
+      await db.query(
+        "INSERT INTO audit_logs (actor_discord_id,action,target_type,target_id,after_state,success) VALUES ($1,'system.emergency_resume_expired','approval_request',$2,'{\"status\":\"expired\"}'::jsonb,true)",
+        [actorId,requestId]
+      );
+      await db.query('COMMIT');
+      return {status:'expired'};
+    }
+    if(request.request_details?.safetyConfirmed!==true) throw new Error('安全確認が記録されていないため解除できません。');
+    await db.query(
+      'INSERT INTO approval_votes (request_id,approver_discord_id,decision,reason) VALUES ($1,$2,$3,$4)',
+      [requestId,actorId,decision,decision==='reject'?'管理者による却下':null]
+    );
+    if(decision==='reject'){
+      await db.query("UPDATE approval_requests SET status='rejected',completed_at=NOW() WHERE id=$1",[requestId]);
+      await db.query(
+        "INSERT INTO audit_logs (actor_discord_id,action,target_type,target_id,after_state,success) VALUES ($1,'system.emergency_resume_rejected','approval_request',$2,'{\"status\":\"rejected\"}'::jsonb,true)",
+        [actorId,requestId]
+      );
+      await db.query('COMMIT');
+      return {status:'rejected'};
+    }
+    const votes=await db.query("SELECT COUNT(*)::int AS count FROM approval_votes WHERE request_id=$1 AND decision='approve'",[requestId]);
+    if(votes.rows[0].count>=request.required_approvals){
+      const stop=await db.query("SELECT value FROM system_settings WHERE key='emergency_stop' FOR UPDATE");
+      if(stop.rows[0]?.value?.enabled!==true) throw new Error('緊急停止状態が変わっているため解除を中止しました。');
+      const previous=stop.rows[0].value;
+      const released={...previous,enabled:false,releasedAt:new Date().toISOString(),releasedBy:actorId};
+      await db.query("UPDATE system_settings SET value=$1::jsonb,updated_by_discord_id=$2,updated_at=NOW() WHERE key='emergency_stop'",[JSON.stringify(released),actorId]);
+      await db.query("UPDATE approval_requests SET status='approved',completed_at=NOW() WHERE id=$1",[requestId]);
+      await db.query(
+        "INSERT INTO audit_logs (actor_discord_id,action,target_type,target_id,before_state,after_state,success) VALUES ($1,'system.emergency_resume','system','emergency_stop',$2::jsonb,$3::jsonb,true)",
+        [actorId,JSON.stringify(previous),JSON.stringify(released)]
+      );
+      await db.query(
+        "INSERT INTO audit_logs (actor_discord_id,action,target_type,target_id,after_state,success) VALUES ($1,'approval.approved','approval_request',$2,'{\"status\":\"approved\"}'::jsonb,true)",
+        [actorId,requestId]
+      );
+      await db.query('COMMIT');
+      return {status:'approved',reason:request.request_details.reason};
+    }
+    await db.query('COMMIT');
+    return {status:'pending'};
+  }catch(error){
+    await db.query('ROLLBACK').catch(()=>{});
+    throw error;
+  }finally{db.release();}
+}
+
+async function sendEmergencyReleaseCard(request){
+  const channel=await client.channels.fetch(config.reviewChannelId);
+  if(!channel?.isTextBased()) throw new Error('承認通知チャンネルが見つかりません。');
+  const reason=request.request_details?.reason||'未記録';
+  const embed=new EmbedBuilder().setColor(0x2f80ed).setTitle('緊急停止の解除申請')
+    .setDescription('別の管理者による承認が必要です。安全確認済みの申請です。')
+    .addFields(
+      {name:'申請者ID',value:request.requested_by_discord_id,inline:true},
+      {name:'期限',value:new Date(request.expires_at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'}),inline:true},
+      {name:'復旧理由・安全確認',value:reason.slice(0,1000)}
+    );
+  const row=new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId('emergency:release:approve:'+request.id).setLabel('解除を承認').setStyle(ButtonStyle.Success),
+    new ButtonBuilder().setCustomId('emergency:release:reject:'+request.id).setLabel('却下').setStyle(ButtonStyle.Danger)
+  );
+  return channel.send({embeds:[embed],components:[row]});
+}
+
 async function panelReply(interaction){
   const r=await query("SELECT COUNT(*) FILTER(WHERE status='pending')::int AS pending,COUNT(*) FILTER(WHERE status='published')::int AS published FROM blog_posts");
   const embed=new EmbedBuilder().setColor(0xffc247).setTitle('☀️ おひさまゲーム部 管理パネル').setDescription('Discord内の管理メニュー')
