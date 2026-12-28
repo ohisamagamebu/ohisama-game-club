@@ -335,7 +335,12 @@ async function startEmergencyReleaseOtp(interaction,requestId,decision){
 
 async function startAdminActionOtp(interaction,action,payload){
   await interaction.deferReply({ephemeral:true});
-  const challenge=await issueOtpChallenge({userId:interaction.user.id,action:'admin_'+action,payload});
+  let challenge;
+  try{
+    challenge=await issueOtpChallenge({userId:interaction.user.id,action:'admin_'+action,payload});
+  }catch(error){
+    return interaction.editReply(String(error.message||'本人確認コードを発行できませんでした。').slice(0,1500));
+  }
   try{
     const user=await client.users.fetch(interaction.user.id);
     await user.send('おひさまゲーム部 管理操作の本人確認コードです。\n\n確認コード：'+challenge.code+'\n有効期限：5分\n操作：'+action+'\nこのコードは誰にも共有しないでください。');
