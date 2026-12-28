@@ -153,9 +153,28 @@ async function transitionPendingPost({ postId, actorId, action, reason }) {
     await client.query('BEGIN');
     await assertWritesEnabled(client);
     const isReject = action === 'reject';
+    const locked = await client.query(
+      "SELECT author_discord_id FROM blog_posts WHERE id=$1 AND status='pending' FOR UPDATE",
+      [postId]
+    );
+    if (!locked.rows[0]) {
+      throw new Error('処理できません。記事が存在しないか、既に処理済みです。');
+    }
+    if (locked.rows[0].author_discord_id === actorId) {
+      throw new Error('投稿者本人は自分の記事を承認・却下できません。');
+    }
+    // An administrator who edited an article must not approve or reject that
+    // same revision. The latest version row is written in the edit transaction.
+    const latestEdit = await client.query(
+      'SELECT editor_discord_id FROM blog_post_versions WHERE post_id=$1 ORDER BY id DESC LIMIT 1',
+      [postId]
+    );
+    if (latestEdit.rows[0]?.editor_discord_id === actorId) {
+      throw new Error('記事を編集した管理者は、その編集内容を自分で承認・却下できません。別の管理者に依頼してください。');
+    }
     const sql = isReject
-      ? "UPDATE blog_posts SET status='rejected',rejection_reason=$3,updated_at=NOW() WHERE id=$1 AND status='pending' AND author_discord_id<>$2 RETURNING *"
-      : "UPDATE blog_posts SET status='published',published_at=NOW(),updated_at=NOW(),approved_by_discord_id=$2 WHERE id=$1 AND status='pending' AND author_discord_id<>$2 RETURNING *";
+      ? "UPDATE blog_posts SET status='rejected',rejection_reason=$3,updated_at=NOW() WHERE id=$1 AND status='pending' RETURNING *"
+      : "UPDATE blog_posts SET status='published',published_at=NOW(),updated_at=NOW(),approved_by_discord_id=$2 WHERE id=$1 AND status='pending' RETURNING *";
     const values = isReject ? [postId, actorId, reason] : [postId, actorId];
     const result = await client.query(sql, values);
     const post = result.rows[0];
