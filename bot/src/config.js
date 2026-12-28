@@ -12,7 +12,7 @@ if ((parsedS3PublicBaseUrl.protocol !== 'https:' && !localS3Http) || parsedS3Pub
   throw new Error('S3_PUBLIC_BASE_URL must use HTTPS without credentials, query, or fragment (HTTP is allowed only for localhost tests).');
 }
 const trustProxyHopsRaw = process.env.TRUST_PROXY_HOPS || '0';
-if (!/^\\d+$/.test(trustProxyHopsRaw) || Number(trustProxyHopsRaw) > 5) {
+if (!/^\d+$/.test(trustProxyHopsRaw) || Number(trustProxyHopsRaw) > 5) {
   throw new Error('TRUST_PROXY_HOPS must be an integer from 0 to 5.');
 }
 const trustProxyHops = Number(trustProxyHopsRaw);
@@ -33,5 +33,5 @@ export const config = Object.freeze({
   otpPepper:process.env.OTP_PEPPER, backupEncryptionKey:process.env.BACKUP_ENCRYPTION_KEY || '',
   s3ForcePathStyle:process.env.S3_FORCE_PATH_STYLE !== 'false', port:Number(process.env.PORT || 3000),
   publicSiteOrigin:process.env.PUBLIC_SITE_ORIGIN || 'https://ohisamagamebu.github.io',
-  publicSiteHealthUrl
+  publicSiteHealthUrl, trustProxyHops
 });
