@@ -56,16 +56,14 @@ jobs:
         run: npm run migrate
       - name: Verify migration idempotency and checksums
         run: npm run migrate
-      - name: Install PostgreSQL client for isolated restore smoke test
-        run: sudo apt-get update && sudo apt-get install -y postgresql-client
-      - name: Exercise pg_dump and isolated pg_restore round trip
-        env:
-          PGPASSWORD: postgres
+      - name: Exercise pg_dump and isolated pg_restore round trip with PostgreSQL 16 client
         run: |
-          createdb -h localhost -U postgres ohisama_restore_source
-          psql -h localhost -U postgres -d ohisama_restore_source -v ON_ERROR_STOP=1 -c "CREATE TABLE restore_smoke(id integer PRIMARY KEY, payload text NOT NULL)" -c "INSERT INTO restore_smoke VALUES (42, 'backup-smoke-ok')"
-          pg_dump -h localhost -U postgres -d ohisama_restore_source --format=custom --no-owner --no-acl --file=/tmp/ohisama-restore-smoke.dump
-          createdb -h localhost -U postgres ohisama_restore_target
-          pg_restore -h localhost -U postgres -d ohisama_restore_target --no-owner --no-acl /tmp/ohisama-restore-smoke.dump
-          test "$(psql -h localhost -U postgres -d ohisama_restore_target -Atc "SELECT payload FROM restore_smoke WHERE id=42")" = "backup-smoke-ok"
-          pg_restore --list /tmp/ohisama-restore-smoke.dump >/dev/null
+          docker run --rm --network host -e PGPASSWORD=postgres -v "${RUNNER_TEMP}:/backup" postgres:16 bash -euc '
+            createdb -h 127.0.0.1 -U postgres ohisama_restore_source
+            psql -h 127.0.0.1 -U postgres -d ohisama_restore_source -v ON_ERROR_STOP=1 -c "CREATE TABLE restore_smoke(id integer PRIMARY KEY, payload text NOT NULL)" -c "INSERT INTO restore_smoke VALUES (42, '''backup-smoke-ok''')"
+            pg_dump -h 127.0.0.1 -U postgres -d ohisama_restore_source --format=custom --no-owner --no-acl --file=/backup/ohisama-restore-smoke.dump
+            createdb -h 127.0.0.1 -U postgres ohisama_restore_target
+            pg_restore -h 127.0.0.1 -U postgres -d ohisama_restore_target --no-owner --no-acl /backup/ohisama-restore-smoke.dump
+            test "$(psql -h 127.0.0.1 -U postgres -d ohisama_restore_target -Atc "SELECT payload FROM restore_smoke WHERE id=42")" = "backup-smoke-ok"
+            pg_restore --list /backup/ohisama-restore-smoke.dump >/dev/null
+          '
