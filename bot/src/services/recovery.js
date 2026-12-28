@@ -144,7 +144,7 @@ export async function approveRecoveryTask({ taskId, actorId }) {
     await db.query(
       `INSERT INTO recovery_reports(task_id,title,severity,summary,completion_report,test_result,created_by_discord_id,completed_by_discord_id,tested_by_discord_id,approved_by_discord_id)
        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-      [taskId, updated.title, updated.severity, updated.description || '', updated.completion_report || '', updated.test_result || '', updated.created_by_discord_id, updated.completed_by_discord_id, updated.tested_by_discord_id, actorId]
+      [taskId, updated.title, updated.severity, updated.description || '', updated.completion_report || '', updated.test_result || '', updated.created_by_discord_id, updated.completed_by_discord_id, updated.tested_by_discord_id, actorId, updated.incident_id || null]
     );
     await db.query(
       "INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,after_state,success) VALUES($1,'recovery.task_approve','development_task',$2,$3::jsonb,true)",
@@ -204,4 +204,89 @@ export async function processRecoveryTaskDeadlines() {
     await db.query('ROLLBACK').catch(() => {});
     throw error;
   } finally { db.release(); }
+}
+
+
+export async function createIncident({ severity, summary, rootCause, impact, actorId }) {
+  const cleanSummary = String(summary || '').trim();
+  const cleanCause = String(rootCause || '').trim();
+  const cleanImpact = String(impact || '').trim();
+  if (!['critical','high','medium','low'].includes(severity)) throw new Error('障害重要度が不正です。');
+  if (!cleanSummary || cleanSummary.length > 200 || !cleanCause || cleanCause.length > 2000 || !cleanImpact || cleanImpact.length > 2000) {
+    throw new Error('概要（200文字以内）・原因・影響範囲（各2,000文字以内）を入力してください。');
+  }
+  const db = await pool.connect();
+  try {
+    await db.query('BEGIN');
+    const result = await db.query(
+      `INSERT INTO incidents(severity,status,summary,root_cause,impact,stopped_at,created_by_discord_id,details)
+       VALUES($1,'open',$2,$3,$4,NOW(),$5,$6::jsonb) RETURNING *`,
+      [severity, cleanSummary, cleanCause, cleanImpact, actorId, JSON.stringify({ rootCause: cleanCause, impact: cleanImpact })]
+    );
+    const incident = result.rows[0];
+    await db.query(
+      "INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,after_state,success) VALUES($1,'incident.create','incident',$2,$3::jsonb,true)",
+      [actorId, incident.id, JSON.stringify({ severity, summary: cleanSummary })]
+    );
+    await db.query('COMMIT');
+    return incident;
+  } catch (error) {
+    await db.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally { db.release(); }
+}
+
+export async function updateIncident({ incidentId, actorId, status, rootCause, impact, prevention }) {
+  if (!['open','monitoring','resolved'].includes(status)) throw new Error('障害状態が不正です。');
+  const fields = {
+    rootCause: String(rootCause || '').trim(),
+    impact: String(impact || '').trim(),
+    prevention: String(prevention || '').trim()
+  };
+  if (!fields.rootCause || fields.rootCause.length > 2000 || !fields.impact || fields.impact.length > 2000 || !fields.prevention || fields.prevention.length > 2000) {
+    throw new Error('原因・影響範囲・再発防止策を各2,000文字以内で入力してください。');
+  }
+  const db = await pool.connect();
+  try {
+    await db.query('BEGIN');
+    const found = await db.query('SELECT * FROM incidents WHERE id=$1 FOR UPDATE', [incidentId]);
+    const before = found.rows[0];
+    if (!before) throw new Error('障害記録が見つかりません。');
+    const result = await db.query(
+      `UPDATE incidents SET status=$2,root_cause=$3,impact=$4,prevention=$5,
+       recovered_at=CASE WHEN $2='resolved' THEN COALESCE(recovered_at,NOW()) ELSE recovered_at END,
+       resolved_at=CASE WHEN $2='resolved' THEN COALESCE(resolved_at,NOW()) ELSE NULL END,
+       updated_at=NOW(),details=COALESCE(details,'{}'::jsonb)||$6::jsonb WHERE id=$1 RETURNING *`,
+      [incidentId, status, fields.rootCause, fields.impact, fields.prevention, JSON.stringify(fields)]
+    );
+    await db.query(
+      "INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,before_state,after_state,success) VALUES($1,'incident.update','incident',$2,$3::jsonb,$4::jsonb,true)",
+      [actorId, incidentId, JSON.stringify({ status: before.status }), JSON.stringify({ status, ...fields })]
+    );
+    await db.query('COMMIT');
+    return result.rows[0];
+  } catch (error) {
+    await db.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally { db.release(); }
+}
+
+export async function listIncidents(limit = 10) {
+  const safe = Math.max(1, Math.min(15, Number(limit) || 10));
+  const result = await pool.query(
+    'SELECT id,severity,status,summary,detected_at,stopped_at,recovered_at,created_by_discord_id FROM incidents ORDER BY CASE status WHEN \'open\' THEN 0 WHEN \'monitoring\' THEN 1 ELSE 2 END,detected_at DESC LIMIT $1',
+    [safe]
+  );
+  return result.rows;
+}
+
+export async function getRecoveryReport(reportId) {
+  const result = await pool.query(
+    `SELECT r.*,i.summary AS incident_summary,i.status AS incident_status,t.title AS task_title
+     FROM recovery_reports r LEFT JOIN incidents i ON i.id=r.incident_id
+     JOIN development_tasks t ON t.id=r.task_id WHERE r.id=$1 OR r.task_id::text=$1 LIMIT 1`,
+    [reportId]
+  );
+  if (!result.rows[0]) throw new Error('復旧報告書が見つかりません。');
+  return result.rows[0];
 }
