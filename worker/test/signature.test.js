@@ -87,3 +87,16 @@ test("unknown paths return JSON 404", async () => {
   assert.equal(response.status, 404);
   assert.deepEqual(await response.json(), { error: "Not Found" });
 });
+
+
+test("oversized Discord interaction payload is rejected before signature work", async () => {
+  const response = await worker.fetch(new Request("https://worker.example/discord/interactions", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "content-length": String(1024 * 1024 + 1)
+    },
+    body: "{}"
+  }), { DISCORD_PUBLIC_KEY: "0".repeat(64) });
+  assert.equal(response.status, 413);
+});
