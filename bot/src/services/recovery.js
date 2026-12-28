@@ -253,6 +253,7 @@ export async function updateIncident({ incidentId, actorId, status, rootCause, i
     const found = await db.query('SELECT * FROM incidents WHERE id=$1 FOR UPDATE', [incidentId]);
     const before = found.rows[0];
     if (!before) throw new Error('障害記録が見つかりません。');
+    if (status === 'resolved' && before.status === 'monitoring' && before.monitoring_until && new Date(before.monitoring_until).getTime() > Date.now()) throw new Error('24時間の強化監視期間中は手動で解決済みにできません。監視完了後に自動で解決済みになります。');
     const result = await db.query(
       `UPDATE incidents SET status=$2,root_cause=$3,impact=$4,prevention=$5,
        recovered_at=CASE WHEN $2='resolved' THEN COALESCE(recovered_at,NOW()) ELSE NULL END,
