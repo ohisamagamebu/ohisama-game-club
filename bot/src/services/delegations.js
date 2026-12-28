@@ -10,6 +10,7 @@ const TASK_PERMISSION = 'recovery:tasks';
  */
 export async function grantRecoveryProxy({ userId, grantedBy, hours, scope = 'progress' }) {
   const duration = Number(hours);
+  if (!['progress','tasks','both'].includes(scope)) throw new Error('代理権限の範囲が不正です。');
   const permissions = scope === 'tasks' ? [TASK_PERMISSION] : scope === 'both' ? [RECOVERY_PERMISSION, TASK_PERMISSION] : [RECOVERY_PERMISSION];
   if (!Number.isInteger(duration) || duration < 1 || duration > 720) {
     throw new Error('代理権限の有効期間は1〜720時間で指定してください。');
