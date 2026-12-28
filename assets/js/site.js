@@ -97,7 +97,33 @@
       : '<a class="blog-card blog-card-official" href="'+url('blog/')+'"><div class="blog-photo"><span>☀️</span></div><div class="blog-card-info"><h3>おひさまゲーム部 公式ブログ</h3><div class="blog-author"><span class="blog-author-icon">☀️</span><span>公式</span></div></div></a>';
     if(homeBlog) homeBlog.innerHTML=memberBlogs.slice(0,4).map(blogCard).join('')+officialCard;
     const blogGrid=document.getElementById('blog-grid');
-    if(blogGrid) blogGrid.innerHTML=blogs.map(blogCard).join('') || '<p class="empty-state">ブログ記事を準備中です。</p>';
+    const latestBlog=document.getElementById('blog-latest');
+    const memberList=document.getElementById('blog-member-list');
+    const memberFilter=document.getElementById('blog-member-filter');
+    const normalizeName = value => String(value || '').replace(/\\s/g,'').replace(/0+(\\d+)/g,'$1');
+    const matchesMember = (blog, member) => blog.authorId===member.id || normalizeName(blog.author)===normalizeName(member.name);
+    const blogImage = b => b.image ? `<img src="${esc(b.image)}" alt="${esc(b.title)}">` : `<span>${esc(b.visual || '☀️')}</span>`;
+    const blogArchiveCard = b => `<a class="blog-archive-card" href="${blogUrl(b.id)}"><div class="blog-archive-photo">${blogImage(b)}<span class="blog-archive-avatar">${esc(b.authorIcon || '☀️')}</span></div><div class="blog-archive-copy"><span class="blog-archive-author">${esc(b.author || 'おひさまゲーム部')}</span><h3>${esc(b.title)}</h3><time>${dateFmt(b.date)}${b.time ? ' '+esc(b.time) : ''}</time></div></a>`;
+    const renderBlogArchive = selected => {
+      let filtered = blogs;
+      if(selected==='official') filtered=blogs.filter(b=>b.official);
+      else if(selected!=='all') {
+        const member=members.find(m=>m.id===selected);
+        filtered=member ? blogs.filter(b=>!b.official && matchesMember(b,member)) : [];
+      }
+      if(latestBlog) {
+        const latest=filtered[0];
+        latestBlog.innerHTML=latest ? `<a class="blog-feature" href="${blogUrl(latest.id)}"><div class="blog-feature-photo">${blogImage(latest)}</div><div class="blog-feature-copy"><p class="eyebrow">${latest.official?'OFFICIAL BLOG':'MEMBER BLOG'}</p><h3>${esc(latest.title)}</h3><p>${esc(latest.summary || '')}</p><div class="blog-feature-meta"><span>${esc(latest.author || 'おひさまゲーム部')}</span><time>${dateFmt(latest.date)}</time></div><b>記事を読む →</b></div></a>` : '<p class="empty-state">このメンバーのブログはまだありません。</p>';
+      }
+      if(blogGrid) blogGrid.innerHTML=filtered.map(blogArchiveCard).join('') || '<p class="empty-state">ブログ記事を準備中です。</p>';
+    };
+    if(memberFilter) {
+      memberFilter.innerHTML='<option value="all">すべてのブログ</option><option value="official">おひさまゲーム部 公式</option>'+members.map(m=>`<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('');
+      memberFilter.addEventListener('change',()=>renderBlogArchive(memberFilter.value));
+    }
+    renderBlogArchive('all');
+    if(memberList) memberList.innerHTML='<button class="blog-member-chip active" type="button" data-member="all"><span>☀️</span>すべて</button><button class="blog-member-chip" type="button" data-member="official"><span>📣</span>公式</button>'+members.map(m=>`<button class="blog-member-chip" type="button" data-member="${esc(m.id)}"><span>${esc(m.icon || '☀️')}</span>${esc(m.name)}</button>`).join('');
+    memberList?.addEventListener('click',e=>{const b=e.target.closest('[data-member]');if(!b)return;const value=b.dataset.member;if(memberFilter)memberFilter.value=value;memberList.querySelectorAll('.blog-member-chip').forEach(x=>x.classList.toggle('active',x===b));renderBlogArchive(value);document.querySelector('.blog-latest-section')?.scrollIntoView({behavior:'smooth',block:'start'});});
     if(page==='blog-detail'){
       const id=new URLSearchParams(location.search).get('id'), b=blogs.find(x=>x.id===id), el=document.getElementById('blog-article');
       if(el && b) el.innerHTML=`<article class="article"><div class="article-head"><p class="eyebrow">OFFICIAL BLOG</p><h1>${esc(b.title)}</h1><p>${esc(b.author || 'おひさまゲーム部')} ・ ${dateFmt(b.date)}</p></div><div class="article-art">${b.image ? `<img src="${esc(b.image)}" alt="">` : esc(b.visual || '☀️')}</div><div class="article-body">${(b.body||[]).map(p=>`<p>${esc(p)}</p>`).join('')}</div><a class="btn btn-outline" href="${url('blog/')}">← BLOG一覧へ戻る</a></article>`;
