@@ -3,6 +3,9 @@ export const commands = [
   new SlashCommandBuilder().setName('emergency-stop').setDescription('システムを緊急停止します（管理者専用）')
     .addStringOption(o=>o.setName('reason').setDescription('停止理由').setMaxLength(500).setRequired(true)),
   new SlashCommandBuilder().setName('emergency-status').setDescription('緊急停止状態を確認します'),
+  new SlashCommandBuilder().setName('recovery-progress').setDescription('緊急停止中の復旧進捗を更新します')
+    .addStringOption(o=>o.setName('progress').setDescription('現在の復旧状況・次の対応').setMaxLength(1000).setRequired(true)),
+
   new SlashCommandBuilder().setName('emergency-resume-request').setDescription('緊急停止の解除を申請します（別管理者の承認が必要）')
     .addStringOption(o=>o.setName('reason').setDescription('復旧理由・安全確認内容').setMaxLength(500).setRequired(true))
     .addBooleanOption(o=>o.setName('safety-confirmed').setDescription('復旧テストと安全確認が完了した').setRequired(true)),
