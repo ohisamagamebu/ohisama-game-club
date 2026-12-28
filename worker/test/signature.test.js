@@ -60,3 +60,30 @@ test("stale Discord interaction timestamp is rejected", async () => {
   const response = await worker.fetch(request, { DISCORD_PUBLIC_KEY: publicKey });
   assert.equal(response.status, 401);
 });
+
+
+test("public blog pagination rejects invalid limits before database access", async () => {
+  const response = await worker.fetch(new Request("https://worker.example/api/blogs?limit=0"), {});
+  assert.equal(response.status, 400);
+  assert.match((await response.json()).error, /limit/);
+});
+
+test("public blog pagination rejects non-integer offsets", async () => {
+  const response = await worker.fetch(new Request("https://worker.example/api/blogs?offset=1.5"), {});
+  assert.equal(response.status, 400);
+});
+
+test("health endpoint reports missing secrets without exposing values", async () => {
+  const response = await worker.fetch(new Request("https://worker.example/health"), {});
+  assert.equal(response.status, 503);
+  const body = await response.json();
+  assert.equal(body.status, "needs_configuration");
+  assert.equal(body.database, false);
+  assert.equal(JSON.stringify(body).includes("DATABASE_URL"), false);
+});
+
+test("unknown paths return JSON 404", async () => {
+  const response = await worker.fetch(new Request("https://worker.example/not-found"), {});
+  assert.equal(response.status, 404);
+  assert.deepEqual(await response.json(), { error: "Not Found" });
+});
