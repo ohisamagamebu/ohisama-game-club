@@ -1,10 +1,15 @@
 import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const envExample = fs.readFileSync('bot/.env.example', 'utf8');
-const deployment = fs.readFileSync('bot/docs/DEPLOYMENT.md', 'utf8');
-const readiness = fs.readFileSync('bot/docs/PRODUCTION_READINESS.md', 'utf8');
-const rootReadme = fs.readFileSync('README.md', 'utf8');
-const botReadme = fs.readFileSync('bot/README.md', 'utf8');
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const read = relativePath => fs.readFileSync(path.join(root, relativePath), 'utf8');
+
+const envExample = read('bot/.env.example');
+const deployment = read('bot/docs/DEPLOYMENT.md');
+const readiness = read('bot/docs/PRODUCTION_READINESS.md');
+const rootReadme = read('README.md');
+const botReadme = read('bot/README.md');
 
 const variables = [...envExample.matchAll(/^([A-Z][A-Z0-9_]*)=/gm)].map(match => match[1]);
 const missing = variables.filter(name => !deployment.includes(name) || !readiness.includes(name));
