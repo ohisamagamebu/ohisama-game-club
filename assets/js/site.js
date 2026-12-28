@@ -26,6 +26,12 @@
 
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const dateFmt = d => (d || '').replaceAll('-', '.');
+  const imageUrl = value => {
+    try {
+      const parsed = new URL(String(value || ''), location.origin);
+      return parsed.protocol === 'https:' || parsed.origin === location.origin ? parsed.href : '';
+    } catch { return ''; }
+  };
   const articleUrl = id => url(`news/detail/?id=${encodeURIComponent(id)}`);
   const memberUrl = id => url(`member/${id}/`);
   const categoryLabel = key => ({event:'大会・イベント',info:'チームからのお知らせ',report:'活動レポート'}[key] || 'お知らせ');
@@ -117,7 +123,7 @@
 
     blogs.sort((a,b) => b.date.localeCompare(a.date));
     const blogUrl = id => url(`blog/detail/?id=${encodeURIComponent(id)}`);
-    const blogCard = (b,i) => `<a class="blog-card ${b.official?'blog-card-official':'blog-card-member'}" href="${blogUrl(b.id)}"><div class="blog-photo">${b.image ? `<img src="${esc(b.image)}" alt="${esc(b.title)}">` : `<span>${esc(b.visual || '☀️')}</span>`}<span class="blog-author-icon">${esc(b.authorIcon || '☀️')}</span></div><div class="blog-card-info"><div class="blog-author-name">${esc(b.author || 'おひさまゲーム部')}</div><span class="blog-type-label">${b.official?'OFFICIAL BLOG':'MEMBER BLOG'}</span><h3>${esc(b.title)}</h3><time class="blog-date">${dateFmt(b.date)}${b.time ? ' '+esc(b.time) : ''}</time></div></a>`;
+    const blogCard = (b,i) => `<a class="blog-card ${b.official?'blog-card-official':'blog-card-member'}" href="${blogUrl(b.id)}"><div class="blog-photo">${imageUrl(b.image) ? `<img src="${esc(imageUrl(b.image))}" alt="${esc(b.title)}">` : `<span>${esc(b.visual || '☀️')}</span>`}<span class="blog-author-icon">${esc(b.authorIcon || '☀️')}</span></div><div class="blog-card-info"><div class="blog-author-name">${esc(b.author || 'おひさまゲーム部')}</div><span class="blog-type-label">${b.official?'OFFICIAL BLOG':'MEMBER BLOG'}</span><h3>${esc(b.title)}</h3><time class="blog-date">${dateFmt(b.date)}${b.time ? ' '+esc(b.time) : ''}</time></div></a>`;
     const homeBlog=document.getElementById('home-blog');
     // ホームの5枠目は公式ブログ専用。official:true の記事を最新順で固定表示する。
     const officialBlogs=blogs.filter(b=>b.official);
@@ -133,7 +139,7 @@
     const memberFilter=document.getElementById('blog-member-filter');
     const normalizeName = value => String(value || '').replace(/\\s/g,'').replace(/0+(\\d+)/g,'$1');
     const matchesMember = (blog, member) => blog.authorId===member.id || normalizeName(blog.author)===normalizeName(member.name);
-    const blogImage = b => b.image ? `<img src="${esc(b.image)}" alt="${esc(b.title)}">` : `<span>${esc(b.visual || '☀️')}</span>`;
+    const blogImage = b => imageUrl(b.image) ? `<img src="${esc(imageUrl(b.image))}" alt="${esc(b.title)}">` : `<span>${esc(b.visual || '☀️')}</span>`;
     const blogArchiveCard = b => `<a class="blog-archive-card" href="${blogUrl(b.id)}"><div class="blog-archive-photo">${blogImage(b)}<span class="blog-archive-avatar">${esc(b.authorIcon || '☀️')}</span></div><div class="blog-archive-copy"><span class="blog-archive-author">${esc(b.author || 'おひさまゲーム部')}</span><h3>${esc(b.title)}</h3><time>${dateFmt(b.date)}${b.time ? ' '+esc(b.time) : ''}</time></div></a>`;
     const renderBlogArchive = selected => {
       let filtered = blogs;
@@ -163,8 +169,8 @@
         if(!el) return;
         if(!b){el.innerHTML='<p class="empty-state">記事が見つかりませんでした。</p><a href="'+url('blog/')+'">BLOG一覧へ</a>';return;}
         const paragraphs=Array.isArray(b.body)?b.body:String(b.body||'').split(/\n\s*\n/).filter(Boolean);
-        const images=(b.images||[]).map(image=>image.url).filter(Boolean);
-        if(!images.length&&b.image) images.push(b.image);
+        const images=(b.images||[]).map(image=>imageUrl(image.url)).filter(Boolean);
+        if(!images.length&&imageUrl(b.image)) images.push(imageUrl(b.image));
         const imageHtml=images.length
           ? '<div class="article-art"><img src="'+esc(images[0])+'" alt="'+esc(b.title)+'"></div>'+images.slice(1).map(src=>'<div class="article-art article-extra-image"><img src="'+esc(src)+'" alt="'+esc(b.title)+'"></div>').join('')
           : '<div class="article-art">'+esc(b.visual||'☀️')+'</div>';
