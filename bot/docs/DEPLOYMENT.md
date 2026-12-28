@@ -28,7 +28,8 @@ Bot/APIはGitHub Pagesでは実行できません。GitHub Pagesは既存の静�
 | DATABASE_URL | 本番PostgreSQL接続文字列 |
 | DATABASE_SSL | TLSを使う場合 true |
 | DATABASE_SSL_REJECT_UNAUTHORIZED | 証明書検証。原則 true |
-| S3_ENDPOINT / S3_REGION | S3互換エンドポイント・リージョン |\n| S3_PUBLIC_BASE_URL | 画像オブジェクトの公開URLベース。バケット公開URLまたはCDNのバケットルートを指定 |
+| S3_ENDPOINT / S3_REGION | S3互換エンドポイント・リージョン |
+| S3_PUBLIC_BASE_URL | 画像オブジェクトの公開URLベース。バケット公開URLまたはCDNのバケットルートを指定 |
 | S3_BUCKET | 画像保存バケット |
 | S3_ACCESS_KEY_ID / S3_SECRET_ACCESS_KEY | S3アクセス資格情報 |
 | S3_FORCE_PATH_STYLE | プロバイダーに合わせて設定 |
