@@ -4,7 +4,7 @@ import {ActionRowBuilder,ButtonBuilder,ButtonStyle,Client,EmbedBuilder,Events,Ga
 import {config} from './config.js';
 import {pool,query,healthCheck} from './db.js';
 import {audit} from './services/audit.js';
-import {approvePost,editPostForReapproval,listMyDrafts,rejectPost,saveDraft,submitDraftForApproval,submitPost,updateDraft} from './services/blog.js';
+import {approvePost,editPostForReapproval,listMyDrafts,publishDueScheduledPosts,rejectPost,saveDraft,submitDraftForApproval,submitPost,updateDraft} from './services/blog.js';
 import {issueOtpChallenge,invalidateOtpChallenge,verifyOtpChallenge} from './services/otp.js';
 
 const client=new Client({intents:[GatewayIntentBits.Guilds,GatewayIntentBits.GuildMembers]});
@@ -88,7 +88,8 @@ async function sendReview(interaction,post){
   const ch=await client.channels.fetch(config.reviewChannelId);
   if(!ch?.isTextBased())throw new Error('承認通知チャンネルが見つかりません。');
   const embed=new EmbedBuilder().setColor(0xffc247).setTitle(post.title).setDescription(post.body_markdown.slice(0,3500))
-    .addFields({name:'投稿者',value:post.author_name,inline:true},{name:'写真',value:String(post.imageCount),inline:true},{name:'状態',value:'承認待ち',inline:true},{name:'記事ID',value:post.id});
+    .addFields({name:'投稿者',value:post.author_name,inline:true},{name:'写真',value:String(post.imageCount),inline:true},{name:'状態',value:'承認待ち',inline:true},{name:'記事ID',value:post.id},
+      ...(post.scheduled_at?[{name:'公開予定',value:new Date(post.scheduled_at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'}),inline:true}]:[]));
   const row=new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId('blog:approve:'+post.id).setLabel('承認して公開').setStyle(ButtonStyle.Success),
     new ButtonBuilder().setCustomId('blog:reject:'+post.id).setLabel('却下').setStyle(ButtonStyle.Danger)
@@ -410,10 +411,11 @@ client.on(Events.InteractionCreate,async i=>{
     if(i.isChatInputCommand()&&i.commandName==='blog-submit-draft'){
       await i.deferReply({ephemeral:true});
       const postId=i.options.getString('post-id',true).trim();
-      const post=await submitDraftForApproval({postId,actorId:i.user.id});
+      const scheduledAt=i.options.getString('publish-at');
+      const post=await submitDraftForApproval({postId,actorId:i.user.id,scheduledAt});
       await sendReview(i,post);
       await adminLog('BLOG DRAFT SUBMITTED: '+post.id+' by '+i.user.id);
-      return i.editReply('承認申請を送信しました！管理者の確認後に公開されます。');
+      return i.editReply(scheduledAt?'予約日時付きで承認申請を送信しました！管理者の承認後、指定日時に公開されます。':'承認申請を送信しました！管理者の確認後に公開されます。');
     }
     if(i.isChatInputCommand()&&i.commandName==='blog-submit'){
       await i.deferReply({ephemeral:true});
@@ -423,10 +425,11 @@ client.on(Events.InteractionCreate,async i=>{
       const body=['body1','body2','body3'].map(k=>i.options.getString(k)).filter(Boolean).join('\n\n');
       const attachments=Array.from({length:10},(_,n)=>i.options.getAttachment('photo'+(n+1))).filter(Boolean);
       const authorName=isOfficial?'おひさまゲーム部公式':(i.member?.displayName||i.user.globalName||i.user.username);
-      const post=await submitPost({actorId:i.user.id,title,body,attachments,authorName,isOfficial});
+      const scheduledAt=i.options.getString('publish-at');
+      const post=await submitPost({actorId:i.user.id,title,body,attachments,authorName,isOfficial,scheduledAt});
       const saved=(await query('SELECT * FROM blog_posts WHERE id=$1',[post.id])).rows[0];
       await sendReview(i,{...saved,imageCount:post.imageCount});
-      await i.editReply('投稿を受け付けました！管理者の承認後に公開されます。');
+      await i.editReply(scheduledAt?'予約日時付きで投稿を受け付けました！管理者の承認後、指定日時に公開されます。':'投稿を受け付けました！管理者の承認後に公開されます。');
     }
     if(i.isButton()&&i.customId.startsWith('panel:')){
       if(!isAdmin(i.member))return i.reply({content:'管理者専用機能です。',ephemeral:true});
@@ -483,10 +486,10 @@ client.on(Events.InteractionCreate,async i=>{
       }
       if(action==='approve'){
         await i.deferUpdate();const post=await approvePost(postId,i.user.id);
-        await i.message.edit({content:'承認・公開済み',embeds:i.message.embeds,components:[]});
+        await i.message.edit({content:post.status==='scheduled'?'承認済み・予約投稿に登録しました':'承認・公開済み',embeds:i.message.embeds,components:[]});
         const author=await client.users.fetch(post.author_discord_id).catch(()=>null);
-        await author?.send('ブログ「'+post.title+'」が承認され、公開されました！').catch(()=>{});
-        await adminLog('BLOG APPROVED: '+post.id+' by '+i.user.id);
+        await author?.send(post.status==='scheduled'?'ブログ「'+post.title+'」が承認され、'+new Date(post.scheduled_at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})+' に公開予約されました！':'ブログ「'+post.title+'」が承認され、公開されました！').catch(()=>{});
+        await adminLog((post.status==='scheduled'?'BLOG SCHEDULED: ':'BLOG APPROVED: ')+post.id+' by '+i.user.id);
       }
     }
     if(i.isModalSubmit()&&i.customId.startsWith('otp:submit:')){
@@ -531,6 +534,19 @@ client.once(Events.ClientReady,c=>{
   processApprovalDeadlines().catch(error=>console.error('[approval deadlines]',error));
   const approvalTimer=setInterval(()=>processApprovalDeadlines().catch(error=>console.error('[approval deadlines]',error)),5*60*1000);
   approvalTimer.unref();
+  const publishScheduled=async()=>{
+    try{
+      const posts=await publishDueScheduledPosts(20);
+      for(const post of posts){
+        const author=await client.users.fetch(post.author_discord_id).catch(()=>null);
+        await author?.send('ブログ「'+post.title+'」を予約日時に公開しました！').catch(()=>{});
+        await adminLog('SCHEDULED BLOG PUBLISHED: '+post.id);
+      }
+    }catch(error){console.error('[scheduled publishing]',error);await adminLog('SCHEDULED PUBLISH ERROR: '+String(error.message||error).slice(0,500));}
+  };
+  publishScheduled();
+  const scheduledTimer=setInterval(publishScheduled,30*1000);
+  scheduledTimer.unref();
 });
 client.on(Events.Error,e=>console.error('[discord]',e));
 const server=app.listen(config.port,()=>console.log('Public API listening on port '+config.port));
