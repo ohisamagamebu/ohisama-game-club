@@ -1475,3 +1475,128 @@ export async function decideEmergencyReleaseWorker(env, requestId, actorId, deci
     return {status:"approved",reason:request.request_details?.reason||""};
   });
 }
+
+export async function processEnhancedMonitoringWorker(env, health) {
+  const discordHealthy=health?.discordHealthy===true;
+  const siteHealthy=health?.siteHealthy===true;
+  const db=database(env);
+  return db.transaction(async tx=>{
+    const active=await tx.sql`
+      SELECT id,summary,monitoring_until,monitoring_last_check_at,
+        monitoring_alert_count,monitoring_last_alert_at,
+        monitoring_external_failure_count,monitoring_external_last_alert_at
+      FROM incidents
+      WHERE status='monitoring' AND monitoring_until IS NOT NULL
+      ORDER BY monitoring_until ASC LIMIT 20
+      FOR UPDATE SKIP LOCKED
+    `.collect();
+    const notices=[];
+    for(const incident of active){
+      const lastCheck=incident.monitoring_last_check_at?new Date(incident.monitoring_last_check_at).getTime():0;
+      if(!lastCheck||Date.now()-lastCheck>15*60*1000){
+        const rows=await tx.sql`
+          UPDATE incidents SET monitoring_until=NOW()+INTERVAL '24 hours',
+            monitoring_last_check_at=NOW(),updated_at=NOW()
+          WHERE id=${incident.id}::uuid AND status='monitoring'
+          RETURNING monitoring_until
+        `.collect();
+        if(rows[0]){
+          await tx.sql.exec`
+            INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,after_state,success)
+            VALUES (NULL,'incident.monitoring_gap','incident',${incident.id},
+              ${JSON.stringify({reason:"monitoring_gap_over_15_minutes",newMonitoringUntil:rows[0].monitoring_until})}::jsonb,true)
+          `;
+          notices.push({type:"gap",incidentId:incident.id,summary:incident.summary});
+        }
+        continue;
+      }
+      await tx.sql.exec`
+        UPDATE incidents SET monitoring_last_check_at=NOW(),updated_at=NOW()
+        WHERE id=${incident.id}::uuid AND status='monitoring'
+      `;
+      if(siteHealthy){
+        if(Number(incident.monitoring_external_failure_count||0)>0){
+          await tx.sql.exec`
+            UPDATE incidents SET monitoring_external_failure_count=0,
+              monitoring_external_last_alert_at=NULL,
+              monitoring_until=NOW()+INTERVAL '24 hours',
+              monitoring_last_check_at=NOW(),updated_at=NOW()
+            WHERE id=${incident.id}::uuid
+          `;
+          await tx.sql.exec`
+            INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,after_state,success)
+            VALUES (NULL,'incident.external_monitoring_recovered','incident',${incident.id},
+              '{"signal":"external_site_healthy"}'::jsonb,true)
+          `;
+          notices.push({type:"site_recovered",incidentId:incident.id,summary:incident.summary});
+        }
+      }else{
+        const failure=await tx.sql`
+          UPDATE incidents SET monitoring_external_failure_count=monitoring_external_failure_count+1,
+            updated_at=NOW() WHERE id=${incident.id}::uuid
+          RETURNING monitoring_external_failure_count,monitoring_external_last_alert_at
+        `.collect();
+        const f=failure[0];
+        if(f&&Number(f.monitoring_external_failure_count)>=2&&
+          (!f.monitoring_external_last_alert_at||Date.now()-new Date(f.monitoring_external_last_alert_at).getTime()>=30*60*1000)){
+          await tx.sql.exec`
+            UPDATE incidents SET monitoring_external_last_alert_at=NOW()
+            WHERE id=${incident.id}::uuid
+          `;
+          await tx.sql.exec`
+            INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,after_state,success)
+            VALUES (NULL,'incident.external_monitoring_anomaly','incident',${incident.id},
+              ${JSON.stringify({signal:"external_site_unhealthy",consecutiveFailures:f.monitoring_external_failure_count})}::jsonb,true)
+          `;
+          notices.push({type:"site_unhealthy",incidentId:incident.id,summary:incident.summary});
+        }
+      }
+      if(discordHealthy&&Number(incident.monitoring_alert_count||0)>0){
+        await tx.sql.exec`
+          UPDATE incidents SET monitoring_last_alert_at=NULL,monitoring_alert_count=0,
+            monitoring_until=NOW()+INTERVAL '24 hours',monitoring_last_check_at=NOW(),updated_at=NOW()
+          WHERE id=${incident.id}::uuid
+        `;
+        await tx.sql.exec`
+          INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,after_state,success)
+          VALUES (NULL,'incident.monitoring_recovered','incident',${incident.id},
+            '{"signal":"discord_api_recovered"}'::jsonb,true)
+        `;
+        notices.push({type:"discord_recovered",incidentId:incident.id,summary:incident.summary});
+        continue;
+      }
+      if(!discordHealthy&&(!incident.monitoring_last_alert_at||
+        Date.now()-new Date(incident.monitoring_last_alert_at).getTime()>=30*60*1000)){
+        const alert=await tx.sql`
+          UPDATE incidents SET monitoring_last_alert_at=NOW(),
+            monitoring_alert_count=monitoring_alert_count+1,updated_at=NOW()
+          WHERE id=${incident.id}::uuid
+          RETURNING monitoring_alert_count
+        `.collect();
+        if(alert[0]){
+          await tx.sql.exec`
+            INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,after_state,success)
+            VALUES (NULL,'incident.monitoring_anomaly','incident',${incident.id},
+              ${JSON.stringify({signal:"discord_api_unavailable",alertCount:alert[0].monitoring_alert_count})}::jsonb,true)
+          `;
+          notices.push({type:"discord_unhealthy",incidentId:incident.id,summary:incident.summary});
+        }
+      }
+      if(new Date(incident.monitoring_until).getTime()<=Date.now()&&discordHealthy&&siteHealthy){
+        const done=await tx.sql`
+          UPDATE incidents SET status='resolved',resolved_at=COALESCE(resolved_at,NOW()),updated_at=NOW()
+          WHERE id=${incident.id}::uuid AND status='monitoring' RETURNING id
+        `.collect();
+        if(done[0]){
+          await tx.sql.exec`
+            INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,after_state,success)
+            VALUES (NULL,'incident.monitoring_complete','incident',${incident.id},
+              '{"monitoringHours":24}'::jsonb,true)
+          `;
+          notices.push({type:"monitoring_complete",incidentId:incident.id,summary:incident.summary});
+        }
+      }
+    }
+    return notices;
+  });
+}
