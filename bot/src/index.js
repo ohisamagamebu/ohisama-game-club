@@ -4,7 +4,7 @@ import {ActionRowBuilder,ButtonBuilder,ButtonStyle,Client,EmbedBuilder,Events,Ga
 import {config} from './config.js';
 import {pool,query,healthCheck} from './db.js';
 import {audit} from './services/audit.js';
-import {getPublishedBlogPost} from './services/blog-public.js';
+import {getPublishedBlogPost,listPublishedBlogStats,recordPublishedBlogView} from './services/blog-public.js';
 import {addDraftImage,approvePost,editPostForReapproval,listMyDrafts,publishDueScheduledPosts,requestRepublishPost,rejectPost,removeDraftImage,replaceDraftImage,saveDraft,submitDraftForApproval,submitPost,unpublishPost,updateDraft} from './services/blog.js';
 import {issueOtpChallenge,invalidateOtpChallenge,verifyOtpChallenge} from './services/otp.js';
 import {grantRecoveryProxy,hasProxyPermission,listProxyDelegations,revokeProxyDelegation} from './services/delegations.js';
@@ -17,7 +17,7 @@ app.use(helmet()); app.use(express.json({limit:'32kb'}));
 app.use((req,res,next)=>{
   const origin=req.headers.origin;
   if(origin===config.publicSiteOrigin){res.setHeader('Access-Control-Allow-Origin',origin);res.setHeader('Vary','Origin');}
-  res.setHeader('Access-Control-Allow-Methods','GET,OPTIONS');res.setHeader('Access-Control-Allow-Headers','Content-Type');
+  res.setHeader('Access-Control-Allow-Methods','GET,POST,OPTIONS');res.setHeader('Access-Control-Allow-Headers','Content-Type');
   if(req.method==='OPTIONS') return res.sendStatus(204); next();
 });
 app.get('/health',async(_req,res)=>{
@@ -53,6 +53,20 @@ app.get('/api/blogs/:identifier',async(req,res)=>{
     res.setHeader('Cache-Control','no-store');
     return res.json(post);
   }catch(e){console.error(e);res.status(500).json({error:'ブログ記事を取得できませんでした。'});}
+});
+app.post('/api/blogs/:identifier/view',async(req,res)=>{
+  const origin=req.headers.origin;
+  if(origin&&origin!==config.publicSiteOrigin)return res.sendStatus(403);
+  const visitorId=req.body?.visitorId;
+  if(typeof visitorId!=='string')return res.status(400).json({error:'閲覧セッションIDが必要です。'});
+  try{
+    const result=await recordPublishedBlogView(req.params.identifier,visitorId);
+    if(!result.found)return res.sendStatus(404);
+    res.setHeader('Cache-Control','no-store');
+    return res.status(202).json({counted:result.counted});
+  }catch(error){
+    return res.status(400).json({error:String(error.message||'閲覧記録を保存できませんでした。').slice(0,200)});
+  }
 });
 function isAdmin(memberOrInteraction){
   const interaction=memberOrInteraction?.memberPermissions ? memberOrInteraction : null;
