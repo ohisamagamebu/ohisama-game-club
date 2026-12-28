@@ -86,7 +86,7 @@
 
     blogs.sort((a,b) => b.date.localeCompare(a.date));
     const blogUrl = id => url(`blog/detail/?id=${encodeURIComponent(id)}`);
-    const blogCard = (b,i) => `<a class="blog-card ${b.official?'blog-card-official':'blog-card-member'}" href="${blogUrl(b.id)}"><div class="blog-photo">${b.image ? `<img src="${esc(b.image)}" alt="">` : `<span>${esc(b.visual || '☀️')}</span>`}</div><div class="blog-card-info"><span class="blog-type-label">${b.official?'OFFICIAL BLOG':'MEMBER BLOG '+(i+1)}</span><h3>${esc(b.title)}</h3><div class="blog-author"><span class="blog-author-icon">${esc(b.authorIcon || '☀️')}</span><span>${esc(b.author || 'おひさまゲーム部')}</span><time>${dateFmt(b.date)}</time></div></div></a>`;
+    const blogCard = (b,i) => `<a class="blog-card ${b.official?'blog-card-official':'blog-card-member'}" href="${blogUrl(b.id)}"><div class="blog-photo">${b.image ? `<img src="${esc(b.image)}" alt="${esc(b.title)}">` : `<span>${esc(b.visual || '☀️')}</span>`}<span class="blog-author-icon">${esc(b.authorIcon || '☀️')}</span></div><div class="blog-card-info"><div class="blog-author-name">${esc(b.author || 'おひさまゲーム部')}</div><span class="blog-type-label">${b.official?'OFFICIAL BLOG':'MEMBER BLOG'}</span><h3>${esc(b.title)}</h3><time class="blog-date">${dateFmt(b.date)}${b.time ? ' '+esc(b.time) : ''}</time></div></a>`;
     const homeBlog=document.getElementById('home-blog');
     // ホームの5枠目は公式ブログ専用。official:true の記事を最新順で固定表示する。
     const officialBlogs=blogs.filter(b=>b.official);
