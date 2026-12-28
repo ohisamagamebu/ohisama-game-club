@@ -61,6 +61,28 @@ async function adminLog(text){
   const ch=await client.channels.fetch(config.logChannelId).catch(()=>null);
   if(ch?.isTextBased()) await ch.send({content:text}).catch(console.error);
 }
+async function activateEmergencyStop(actorId,reason){
+  const db=await pool.connect();
+  try{
+    await db.query('BEGIN');
+    const current=await db.query("SELECT value FROM system_settings WHERE key='emergency_stop' FOR UPDATE");
+    if(current.rows[0]?.value?.enabled===true){
+      await db.query('COMMIT');
+      return false;
+    }
+    const state={enabled:true,reason,actorId,stoppedAt:new Date().toISOString()};
+    await db.query("UPDATE system_settings SET value=$1::jsonb,updated_by_discord_id=$2,updated_at=NOW() WHERE key='emergency_stop'",[JSON.stringify(state),actorId]);
+    await db.query(
+      "INSERT INTO audit_logs (actor_discord_id,action,target_type,target_id,before_state,after_state,success,detail) VALUES ($1,'system.emergency_stop','system','emergency_stop',$2::jsonb,$3::jsonb,true,$4)",
+      [actorId,JSON.stringify(current.rows[0]?.value||{enabled:false}),JSON.stringify(state),reason]
+    );
+    await db.query('COMMIT');
+    return true;
+  }catch(error){
+    await db.query('ROLLBACK').catch(()=>{});
+    throw error;
+  }finally{db.release();}
+}
 async function sendReview(interaction,post){
   const ch=await client.channels.fetch(config.reviewChannelId);
   if(!ch?.isTextBased())throw new Error('承認通知チャンネルが見つかりません。');
@@ -85,6 +107,22 @@ async function panelReply(interaction){
 }
 client.on(Events.InteractionCreate,async i=>{
   try{
+    if(i.isChatInputCommand()&&i.commandName==='emergency-status'){
+      if(!isAdmin(i))return i.reply({content:'管理者専用機能です。',ephemeral:true});
+      const state=(await query("SELECT value FROM system_settings WHERE key='emergency_stop'")).rows[0]?.value||{enabled:false};
+      return i.reply({content:state.enabled
+        ? '🚨 緊急停止中\\n理由：'+String(state.reason||'未記録')+'\\n開始：'+String(state.stoppedAt||'不明')+'\\n実行者ID：'+String(state.actorId||'不明')
+        : '☀️ 緊急停止は有効になっていません。',ephemeral:true});
+    }
+    if(i.isChatInputCommand()&&i.commandName==='emergency-stop'){
+      if(!isAdmin(i))return i.reply({content:'管理者専用機能です。',ephemeral:true});
+      await i.deferReply({ephemeral:true});
+      const reason=i.options.getString('reason',true).trim();
+      const changed=await activateEmergencyStop(i.user.id,reason);
+      if(!changed)return i.editReply('すでに緊急停止中です。/emergency-status で状態を確認できます。');
+      await adminLog('🚨 EMERGENCY STOP by '+i.user.id+'\\nReason: '+reason);
+      return i.editReply('🚨 緊急停止を有効にしました。ブログ投稿・承認・却下は停止し、公開サイトの閲覧APIは継続します。解除は別管理者の承認フローを通すまで実行できません。');
+    }
     if(i.isChatInputCommand()&&i.commandName==='panel'){
       if(!isAdmin(i))return i.reply({content:'管理者専用機能です。',ephemeral:true});
       await audit({actorId:i.user.id,action:'panel.open',targetType:'admin_panel'});return panelReply(i);
