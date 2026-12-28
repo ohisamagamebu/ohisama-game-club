@@ -1,0 +1,26 @@
+name: Discord bot CI
+on:
+  push:
+    branches: [feature/discord-blog-system]
+    paths:
+      - "bot/**"
+      - ".github/workflows/bot-ci.yml"
+  pull_request:
+    paths:
+      - "bot/**"
+      - ".github/workflows/bot-ci.yml"
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: bot
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: bot/package.json
+      - run: npm install
+      - run: npm run check
