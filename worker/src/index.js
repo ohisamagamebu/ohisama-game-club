@@ -392,7 +392,7 @@ async function handleDiscordInteraction(request, env, ctx) {
   }
 
 
-  const recoveryCommands = new Set(["incident-create","incident-update","incident-list","recovery-report","recovery-task-create","recovery-task-assign","recovery-task-list","recovery-task-history","recovery-task-update","recovery-task-complete","recovery-task-test","recovery-task-approve"]);
+  const recoveryCommands = new Set(["incident-create","incident-update","incident-list","recovery-report","recovery-task-create","recovery-task-assign","recovery-task-list","recovery-task-history","recovery-task-update","recovery-task-complete","recovery-task-test","recovery-task-approve","emergency-stop","emergency-status","recovery-progress","proxy-admin-grant","proxy-admin-list","proxy-admin-revoke","audit-recent"]);
   if (interaction.type === 2 && recoveryCommands.has(interaction.data?.name)) {
     const user = interaction.member?.user || interaction.user;
     if (!user?.id) return json({type:4,data:{content:"Discordユーザー情報を確認できませんでした。",flags:64}});
@@ -401,13 +401,42 @@ async function handleDiscordInteraction(request, env, ctx) {
     const options=Array.isArray(interaction.data.options)?interaction.data.options:[];
     const value=name=>options.find(option=>option.name===name)?.value;
     const userValue=name=>{const id=value(name);return id?(interaction.data.resolved?.users?.[id]?.id||id):null;};
-    const adminCommands=new Set(["incident-create","incident-update","recovery-report","recovery-task-create","recovery-task-assign","recovery-task-approve"]);
+    const adminCommands=new Set(["incident-create","incident-update","recovery-report","recovery-task-create","recovery-task-assign","recovery-task-approve","emergency-stop","emergency-status","proxy-admin-grant","proxy-admin-list","proxy-admin-revoke","audit-recent"]);
     if(adminCommands.has(command)&&!isAdministratorInteraction(interaction,env)) return json({type:4,data:{content:"管理者専用機能です。",flags:64}});
     if(command==="recovery-task-approve") return startBlogApprovalOtp(env,interaction,ctx,"admin_recovery_task_approve",{taskId:value("task-id")});
+    if(command==="proxy-admin-grant") {
+      const targetId=userValue("member");
+      const target=interaction.data.resolved?.users?.[targetId];
+      if(!targetId||target?.bot) return json({type:4,data:{content:"Botアカウントには代理権限を付与できません。",flags:64}});
+      return startBlogApprovalOtp(env,interaction,ctx,"admin_proxy_grant",{userId:targetId,hours:value("hours"),scope:value("scope")});
+    }
+    if(command==="proxy-admin-revoke") return startBlogApprovalOtp(env,interaction,ctx,"admin_proxy_revoke",{delegationId:value("delegation-id")});
+
     const task=(async()=>{
       let content;
       try {
-        if(command==="recovery-task-create"){
+
+        if(command==="emergency-stop"){
+          const result=await activateEmergencyStopWorker(env,user.id,value("reason"));
+          content=result.changed?"🚨 緊急停止を有効にしました。書き込み操作は停止し、公開サイトの閲覧APIは継続します。\n障害ID: "+result.state.incidentId:"すでに緊急停止中です。/emergency-status で状態を確認してください。";
+        } else if(command==="emergency-status"){
+          const state=await getEmergencyStateWorker(env);
+          content=state.enabled
+            ?"🚨 緊急停止中\n理由: "+String(state.reason||"未記録")+"\n開始: "+String(state.stoppedAt||"不明")+"\n復旧進捗: "+String(state.recoveryProgress||"未更新")+"\n障害ID: "+String(state.incidentId||"未登録")+"\n実行者ID: "+String(state.actorId||"不明")
+            :"☀️ 緊急停止は有効になっていません。";
+        } else if(command==="recovery-progress"){
+          const delegated=await hasRecoveryProxyPermissionWorker(env,user.id,"recovery:progress");
+          if(!isAdministratorInteraction(interaction,env)&&!delegated) throw new Error("管理者または復旧進捗更新の代理権限が必要です。");
+          await updateRecoveryProgressWorker(env,user.id,value("progress"));
+          content="復旧進捗を更新しました。次回の状況確認に反映されます。";
+        } else if(command==="proxy-admin-list"){
+          const rows=await listRecoveryProxiesWorker(env,20);
+          content=rows.length?rows.map(row=>"ID: "+row.id+"\n対象: "+row.discord_user_id+"\n権限: "+(row.permissions||[]).join(", ")+"\n期限: "+new Date(row.valid_until).toLocaleString("ja-JP",{timeZone:"Asia/Tokyo"})+"\n状態: "+(row.revoked_at?"失効":new Date(row.valid_until).getTime()<=Date.now()?"期限切れ":"有効")).join("\n\n"):"代理権限は登録されていません。";
+        } else if(command==="audit-recent"){
+          const rows=await listRecentAuditWorker(env,value("limit")??10);
+          content="📋 直近の監査ログ\n"+(rows.map(row=>new Date(row.created_at).toLocaleString("ja-JP",{timeZone:"Asia/Tokyo"})+" | "+row.action+" | "+(row.actor_discord_id||"system")+" | "+(row.target_type||"-")+":"+(row.target_id||"-")).join("\n")||"ログはありません。");
+        } else if(command==="recovery-task-create"){
+
           const row=await createRecoveryTaskWorker(env,{actorId:user.id,title:value("title"),description:value("description"),severity:value("severity"),assigneeId:userValue("assignee"),incidentId:value("incident-id")});
           content="復旧タスクを作成しました。\nID: "+row.id+"\n"+row.title+"\n重要度: "+row.severity+" / 期限: "+new Date(row.due_at).toLocaleString("ja-JP",{timeZone:"Asia/Tokyo"})+(row.assignees?.[0]?"\n担当者: <@"+row.assignees[0]+">":"");
         } else if(command==="recovery-task-assign"){
@@ -634,6 +663,12 @@ async function handleDiscordInteraction(request, env, ctx) {
             } else if (verification.action === "admin_recovery_task_approve") {
               await approveRecoveryTaskWorker(env, { taskId: payload.taskId, actorId: userId });
               content = "本人確認が完了し、復旧タスクを最終承認しました。復旧報告書を作成しました。";
+            } else if (verification.action === "admin_proxy_grant") {
+              const delegation = await grantRecoveryProxyWorker(env, { ...payload, actorId: userId });
+              content = "本人確認が完了し、代理権限を付与しました。\n対象: <@" + delegation.discord_user_id + ">\n権限: " + delegation.permissions.join(", ") + "\n期限: " + new Date(delegation.valid_until).toLocaleString("ja-JP", { timeZone: "Asia/Tokyo" });
+            } else if (verification.action === "admin_proxy_revoke") {
+              const delegation = await revokeRecoveryProxyWorker(env, { ...payload, actorId: userId });
+              content = "本人確認が完了し、代理権限を失効させました。対象: <@" + delegation.discord_user_id + ">";
             } else {
               content = "この確認コードに対応する操作はWorkers版にまだ移行されていません。";
             }
