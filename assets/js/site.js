@@ -88,7 +88,14 @@
     const blogUrl = id => url(`blog/detail/?id=${encodeURIComponent(id)}`);
     const blogCard = (b,i) => `<a class="blog-card" href="${blogUrl(b.id)}"><div class="blog-photo">${b.image ? `<img src="${esc(b.image)}" alt="">` : `<span>${esc(b.visual || '☀️')}</span>`}</div><div class="blog-card-info"><h3>${esc(b.title)}</h3><div class="blog-author"><span class="blog-author-icon">${esc(b.authorIcon || '☀️')}</span><span>${esc(b.author || 'おひさまゲーム部')}</span><time>${dateFmt(b.date)}</time></div></div></a>`;
     const homeBlog=document.getElementById('home-blog');
-    if(homeBlog) homeBlog.innerHTML=blogs.slice(0,5).map(blogCard).join('') || '<p class="empty-state">公式ブログは準備中です。</p>';
+    // ホームの5枠目は公式ブログ専用。official:true の記事を最新順で固定表示する。
+    const officialBlogs=blogs.filter(b=>b.official);
+    const memberBlogs=blogs.filter(b=>!b.official);
+    const officialBlog=officialBlogs[0];
+    const officialCard=officialBlog
+      ? blogCard(officialBlog,4)
+      : '<a class="blog-card blog-card-official" href="'+url('blog/')+'"><div class="blog-photo"><span>☀️</span></div><div class="blog-card-info"><h3>おひさまゲーム部 公式ブログ</h3><div class="blog-author"><span class="blog-author-icon">☀️</span><span>公式</span></div></div></a>';
+    if(homeBlog) homeBlog.innerHTML=memberBlogs.slice(0,4).map(blogCard).join('')+officialCard;
     const blogGrid=document.getElementById('blog-grid');
     if(blogGrid) blogGrid.innerHTML=blogs.map(blogCard).join('') || '<p class="empty-state">ブログ記事を準備中です。</p>';
     if(page==='blog-detail'){
