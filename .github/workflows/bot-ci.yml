@@ -18,7 +18,17 @@ on:
   pull_request:
     paths:
       - "bot/**"
+      - "*.html"
+      - "about/**"
+      - "blog/**"
+      - "contact/**"
+      - "member/**"
+      - "news/**"
+      - "sponsor/**"
+      - "assets/**"
+      - "data/**"
       - ".github/workflows/bot-ci.yml"
+      - ".github/workflows/site-ci.yml"
 jobs:
   syntax-and-migrations:
     runs-on: ubuntu-latest
