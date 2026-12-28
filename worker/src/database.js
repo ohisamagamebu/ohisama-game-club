@@ -262,3 +262,179 @@ export async function updateBlogDraft(env, input) {
     return updated[0];
   });
 }
+
+
+function assertValidDraftIdentity(actorId, postId) {
+  if (typeof actorId !== "string" || !/^\\d{5,25}$/.test(actorId)) throw new Error("INVALID_DISCORD_USER_ID");
+  if (typeof postId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(postId)) {
+    throw new Error("下書きIDの形式が正しくありません。");
+  }
+}
+
+async function assertWorkerWritesEnabled(tx, label = "下書き操作") {
+  const settings = await tx.sql`
+    SELECT value FROM system_settings WHERE key = 'emergency_stop' FOR SHARE
+  `.collect();
+  const stop = settings[0]?.value;
+  if (!stop || typeof stop !== "object" || typeof stop.enabled !== "boolean") {
+    throw new Error("緊急停止設定を確認できないため、安全のため" + label + "を停止しました。");
+  }
+  if (stop.enabled) throw new Error("現在システムは緊急停止中です。" + label + "は停止されています。");
+}
+
+export async function addDraftImage(env, input) {
+  const { actorId, postId, attachment } = input || {};
+  assertValidDraftIdentity(actorId, postId);
+  if (!attachment || typeof attachment !== "object") throw new Error("追加する写真を指定してください。");
+  const db = database(env);
+  let uploaded = null;
+  let callbackCompleted = false;
+  try {
+    const result = await db.transaction(async tx => {
+      await assertWorkerWritesEnabled(tx, "下書き写真の追加");
+      const draft = await tx.sql`
+        SELECT id FROM blog_posts
+        WHERE id = ${postId}::uuid AND author_discord_id = ${actorId} AND status = 'draft'
+        FOR UPDATE
+      `.collect();
+      if (!draft[0]) throw new Error("自分の下書きが見つかりません。");
+      const slots = await tx.sql`
+        SELECT candidate AS position
+        FROM generate_series(0, 9) AS slots(candidate)
+        WHERE NOT EXISTS (
+          SELECT 1 FROM blog_images WHERE post_id = ${postId}::uuid AND position = slots.candidate
+        )
+        ORDER BY candidate LIMIT 1
+      `.collect();
+      if (!slots[0]) throw new Error("下書きの写真は最大10枚です。先に不要な写真を削除してください。");
+      const position = Number(slots[0].position);
+      uploaded = await uploadDiscordImage(env, attachment, postId, position);
+      await tx.sql.exec`
+        INSERT INTO blog_images
+          (post_id, object_key, public_url, content_type, byte_size, position)
+        VALUES
+          (${postId}::uuid, ${uploaded.key}, ${uploaded.url}, ${uploaded.contentType}, ${uploaded.size}, ${uploaded.position})
+      `;
+      await tx.sql.exec`
+        UPDATE blog_posts SET updated_at = NOW() WHERE id = ${postId}::uuid
+      `;
+      await tx.sql.exec`
+        INSERT INTO audit_logs
+          (actor_discord_id, action, target_type, target_id, before_state, after_state, success)
+        VALUES
+          (${actorId}, 'blog.draft_image_add', 'blog_post', ${postId},
+           '{"imageCountBefore":"unknown"}'::jsonb,
+           ${JSON.stringify({ addedPosition: position })}::jsonb, true)
+      `;
+      const counts = await tx.sql`
+        SELECT COUNT(*)::int AS count FROM blog_images WHERE post_id = ${postId}::uuid
+      `.collect();
+      callbackCompleted = true;
+      return { position, imageCount: Number(counts[0]?.count || 0) };
+    });
+    return result;
+  } catch (error) {
+    if (uploaded && !callbackCompleted) await deleteCloudinaryImage(env, uploaded.key).catch(() => {});
+    throw error;
+  }
+}
+
+export async function replaceDraftImage(env, input) {
+  const { actorId, postId, attachment } = input || {};
+  const position = Number(input?.position);
+  assertValidDraftIdentity(actorId, postId);
+  if (!Number.isInteger(position) || position < 0 || position > 9) throw new Error("写真番号は0〜9で指定してください。");
+  if (!attachment || typeof attachment !== "object") throw new Error("差し替える写真を指定してください。");
+  const db = database(env);
+  let uploaded = null;
+  let previous = null;
+  let callbackCompleted = false;
+  try {
+    const result = await db.transaction(async tx => {
+      await assertWorkerWritesEnabled(tx, "下書き写真の差し替え");
+      const draft = await tx.sql`
+        SELECT id FROM blog_posts
+        WHERE id = ${postId}::uuid AND author_discord_id = ${actorId} AND status = 'draft'
+        FOR UPDATE
+      `.collect();
+      if (!draft[0]) throw new Error("自分の下書きが見つかりません。");
+      const found = await tx.sql`
+        SELECT object_key FROM blog_images
+        WHERE post_id = ${postId}::uuid AND position = ${position}
+        FOR UPDATE
+      `.collect();
+      if (!found[0]) throw new Error("指定した写真が見つかりません。");
+      previous = found[0].object_key;
+      uploaded = await uploadDiscordImage(env, attachment, postId, position);
+      await tx.sql.exec`
+        UPDATE blog_images
+        SET object_key = ${uploaded.key}, public_url = ${uploaded.url},
+            content_type = ${uploaded.contentType}, byte_size = ${uploaded.size}, created_at = NOW()
+        WHERE post_id = ${postId}::uuid AND position = ${position}
+      `;
+      await tx.sql.exec`
+        UPDATE blog_posts SET updated_at = NOW() WHERE id = ${postId}::uuid
+      `;
+      await tx.sql.exec`
+        INSERT INTO audit_logs
+          (actor_discord_id, action, target_type, target_id, before_state, after_state, success)
+        VALUES
+          (${actorId}, 'blog.draft_image_replace', 'blog_post', ${postId},
+           ${JSON.stringify({ position, objectKey: previous })}::jsonb,
+           ${JSON.stringify({ position, objectKey: uploaded.key })}::jsonb, true)
+      `;
+      callbackCompleted = true;
+      return { position };
+    });
+    if (previous) await deleteCloudinaryImage(env, previous).catch(() => {});
+    return result;
+  } catch (error) {
+    if (uploaded && !callbackCompleted) await deleteCloudinaryImage(env, uploaded.key).catch(() => {});
+    throw error;
+  }
+}
+
+export async function removeDraftImage(env, input) {
+  const { actorId, postId } = input || {};
+  const position = Number(input?.position);
+  assertValidDraftIdentity(actorId, postId);
+  if (!Number.isInteger(position) || position < 0 || position > 9) throw new Error("写真番号は0〜9で指定してください。");
+  const db = database(env);
+  let removed = null;
+  const result = await db.transaction(async tx => {
+    await assertWorkerWritesEnabled(tx, "下書き写真の削除");
+    const draft = await tx.sql`
+      SELECT id FROM blog_posts
+      WHERE id = ${postId}::uuid AND author_discord_id = ${actorId} AND status = 'draft'
+      FOR UPDATE
+    `.collect();
+    if (!draft[0]) throw new Error("自分の下書きが見つかりません。");
+    const found = await tx.sql`
+      SELECT object_key FROM blog_images
+      WHERE post_id = ${postId}::uuid AND position = ${position}
+      FOR UPDATE
+    `.collect();
+    if (!found[0]) throw new Error("指定した写真が見つかりません。");
+    removed = found[0].object_key;
+    await tx.sql.exec`
+      DELETE FROM blog_images WHERE post_id = ${postId}::uuid AND position = ${position}
+    `;
+    await tx.sql.exec`
+      UPDATE blog_posts SET updated_at = NOW() WHERE id = ${postId}::uuid
+    `;
+    await tx.sql.exec`
+      INSERT INTO audit_logs
+        (actor_discord_id, action, target_type, target_id, before_state, after_state, success)
+      VALUES
+        (${actorId}, 'blog.draft_image_remove', 'blog_post', ${postId},
+         ${JSON.stringify({ position, objectKey: removed })}::jsonb,
+         ${JSON.stringify({ position, removed: true })}::jsonb, true)
+    `;
+    const counts = await tx.sql`
+      SELECT COUNT(*)::int AS count FROM blog_images WHERE post_id = ${postId}::uuid
+    `.collect();
+    return { position, imageCount: Number(counts[0]?.count || 0) };
+  });
+  if (removed) await deleteCloudinaryImage(env, removed).catch(() => {});
+  return result;
+}
