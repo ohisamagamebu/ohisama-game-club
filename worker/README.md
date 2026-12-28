@@ -1,69 +1,80 @@
 # Cloudflare Worker migration
 
 This directory is the isolated migration target. The existing Gateway-based
-Discord bot under `bot/` remains intact until feature parity and integration
+Discord bot under bot/ remains intact until feature parity and integration
 tests pass.
 
 ## Implemented in this branch
 
-- Discord HTTP interaction endpoint at `POST /discord/interactions`.
-- Ed25519 request signature verification using WebCrypto.
-- Five-minute timestamp freshness check to reduce replay risk.
+- Discord HTTP interaction endpoint at POST /discord/interactions.
+- Ed25519 request signature verification using WebCrypto and a five-minute
+  timestamp freshness check.
 - Discord PING/PONG endpoint validation.
-- Prisma Postgres serverless driver integration via `@prisma/ppg` (HTTP/WebSocket; no TCP pool in the Worker).
-- Read-only public API routes:
-  - `GET /api/members` — active website members.
-  - `GET /api/blogs?limit=10&offset=0` — published blog list.
-  - `GET /api/blogs/:identifier` — published blog detail by slug or UUID.
-  - `POST /api/blogs/:identifier/view` — anonymous daily per-session view counting, using an HMAC-SHA256 visitor hash and the existing daily uniqueness constraint.
-- Discord slash commands:
-  - `/blog-draft` — save a private draft with up to 10 validated Discord image attachments.
-  - `/blog-draft-edit` — update the caller's draft text without changing its images.
-  - `/blog-draft-image-add`, `/blog-draft-image-replace`, `/blog-draft-image-remove` — manage draft images in slots 0–9; additions and replacements are validated and stored in Cloudinary.
-  - `/blog-submit-draft` — submit a saved draft for review, optionally with an ISO 8601 scheduled publication time.
-  - `/blog-my-drafts` — privately list the caller's drafts.
-  - `/blog-stats` — privately show the published blog view ranking; requires Discord Administrator permission or a configured admin role.
-- Deferred interaction responses for database-backed commands, followed by an interaction-webhook edit.
-- Review-channel messages with approve/reject buttons; approval requires a DM-delivered six-digit OTP, and rejection requires a reason plus OTP.
-- Transactional review-notification outbox: submission and notification enqueue happen in the same database transaction; failed Discord delivery is retried by the five-minute Cron trigger with a ten-minute processing lease.
-- OTP challenge issuance, per-user rate limiting, five-minute expiry, three attempts, HMAC-SHA256 hashing, and audit events.
-- Cron-based scheduled publishing with transactional row locking, emergency-stop enforcement, and author DM notifications.
-- Cloudinary image adapter with signed server-side uploads, strict Discord CDN host validation, MIME/magic-byte checks, 8 MB per-image limit, and cleanup on database transaction failure.
-- Blog draft creation runs in a Prisma Postgres transaction, checks the emergency-stop setting, and writes an audit record.
-- `GET /health` performs a database connectivity check when required secrets exist.
-- Cron trigger configured for five-minute scheduled publishing passes.
-- Unit tests for signatures, replay-window rejection, health configuration, public API pagination, interaction routing, admin authorization, image validation/upload signing, OTP validation, and scheduled-handler behavior.
+- Prisma Postgres serverless driver integration via @prisma/ppg.
+- Read-only public API routes for members, published blog list/detail, and
+  anonymous daily per-session view counting.
+- Discord blog draft creation/editing, up to 10 validated images, review
+  submission, approval/rejection with OTP, draft listing, and view ranking.
+- Transactional review-notification outbox with retry leases.
+- Cron-based scheduled publishing with transactional row locking,
+  emergency-stop enforcement, and author DM notifications.
+- Cloudinary image adapter with signed uploads, strict Discord CDN host
+  validation, MIME/magic-byte checks, 8 MB per-image limit, and cleanup after
+  database transaction failure.
+- Database health check and unit tests for signatures, API routes,
+  authorization, storage validation, OTP, and scheduled handlers.
 
-The public API routes query the existing PostgreSQL schema. Apply all SQL migrations
-under `bot/migrations/` in numeric order, including `017_blog_review_notification_outbox.sql`,
-to the Prisma Postgres instance before data-backed routes can return real records.
-The review outbox provides at-least-once delivery: a crash after Discord accepts a
-message but before the database records success can result in a duplicate review
-message after the lease expires.
+The public API routes query the existing PostgreSQL schema. Apply all SQL
+migrations under bot/migrations/ in numeric order, including
+017_blog_review_notification_outbox.sql, to Prisma Postgres before data-backed
+routes can return real records. The review outbox provides at-least-once
+delivery: a crash after Discord accepts a message but before the database
+records success can result in a duplicate review message after the lease expires.
 
-The remaining Discord commands, backups, and recovery workflows are **not yet ported**. Commands not yet ported return a clear migration notice rather than
-pretending the operation succeeded.
+## Backup and recovery
+
+The no-card backup implementation is in the repository-level GitHub Actions
+workflow .github/workflows/prisma-postgres-backup.yml. It creates a daily
+PostgreSQL 17 custom-format dump, encrypts it with AES-256-GCM before artifact
+upload, verifies the authenticated archive with pg_restore --list, and keeps
+artifacts for 30 days subject to GitHub's artifact-storage quota and retention
+policy.
+
+See docs/PRISMA_POSTGRES_RECOVERY.md for the required GitHub Actions secrets,
+manual backup procedure, Prisma Postgres Free point-in-time recovery, and
+safe recovery runbook. The workflow never restores over the live database or
+changes the Worker connection string automatically. A live database backup
+run and a supervised isolated restore drill remain release prerequisites.
+
+The Prisma Postgres Free plan has a 12-hour point-in-time recovery window and
+no daily managed snapshots. GitHub Actions encrypted artifacts provide the
+additional rolling copy. Cloudinary image bytes are external to PostgreSQL and
+must be handled separately during recovery.
 
 ## Secrets
 
-Set these only with Wrangler secrets; never commit them:
+Set Worker secrets only with Wrangler secrets; never commit them:
 
-- `DISCORD_PUBLIC_KEY`: Discord application's public key.
-- `DISCORD_BOT_TOKEN`: Bot Token used only for review-channel messages and DMs.
-- `ADMIN_REVIEW_CHANNEL_ID`: Discord channel ID for blog approval requests.
-- `DATABASE_URL`: Prisma Postgres **direct** connection string
-  (`db.prisma.io` host) for the `@prisma/ppg` serverless driver.
-- `OTP_PEPPER`: random secret of at least 32 characters, used to HMAC anonymous visitor session IDs.
-- `BLOG_ADMIN_ROLE_IDS`, `SERVER_ADMIN_ROLE_IDS`: optional comma-separated Discord role IDs allowed to use admin-only Worker commands.
-- `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`: Cloudinary credentials used only by the Worker for signed image uploads and cleanup.
+- DISCORD_PUBLIC_KEY: Discord application's public key.
+- DISCORD_BOT_TOKEN: Bot Token used only for review-channel messages and DMs.
+- ADMIN_REVIEW_CHANNEL_ID: Discord channel ID for blog approval requests.
+- DATABASE_URL: Prisma Postgres direct connection string for @prisma/ppg.
+- OTP_PEPPER: random secret of at least 32 characters.
+- BLOG_ADMIN_ROLE_IDS, SERVER_ADMIN_ROLE_IDS: optional comma-separated
+  Discord role IDs allowed to use admin-only Worker commands.
+- CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET:
+  Cloudinary credentials used only by the Worker for signed image uploads
+  and cleanup.
 
-The Cloudinary Free plan advertises no credit card requirement and 25 monthly
-credits. Credits are shared across storage, bandwidth, and transformations, so
-usage must be monitored. The Worker does not configure billing or upgrade the
-account. Cloudinary was chosen instead of R2 because R2 activation may require
-a payment method, which conflicts with the project's no-card requirement.
+Separately, configure PRISMA_DATABASE_URL and BACKUP_ENCRYPTION_KEY as GitHub
+Actions secrets for the backup workflow. Do not reuse OTP_PEPPER as the
+backup-encryption key. Store an offline copy of the backup key in a password
+manager; losing it makes the encrypted artifacts unrecoverable.
 
-The public key is not a Bot Token. Keep the Bot Token in Wrangler secrets only; never place it in repository files or browser code.
+The Cloudinary Free plan was selected instead of R2 because R2 activation may
+require a payment method, which conflicts with the no-card requirement.
+Monitor Cloudinary usage; the Free plan's monthly credits are shared across
+storage, bandwidth, and transformations.
 
 ## Local checks
 
@@ -75,9 +86,19 @@ npm test
 npx wrangler dev
 ```
 
+Backup-tooling checks:
+
+```sh
+node --check scripts/prisma-backup-crypto.mjs
+node --check scripts/prisma-backup.mjs
+node --test scripts/prisma-backup-crypto.test.mjs
+```
+
 ## Deployment safety
 
 Do not configure the production Discord Interactions Endpoint URL until the
 migration has full feature parity, signature tests, real database integration
 tests, and explicit release approval. The existing Gateway bot must remain the
-active production implementation until then.
+active production implementation until then. Do not apply production database
+migrations, deploy, or switch the live database connection without explicit
+release approval.
