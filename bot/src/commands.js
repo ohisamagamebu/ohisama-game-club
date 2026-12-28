@@ -10,6 +10,8 @@ export const commands = [
     .addStringOption(o=>o.setName('reason').setDescription('復旧理由・安全確認内容').setMaxLength(500).setRequired(true))
     .addBooleanOption(o=>o.setName('safety-confirmed').setDescription('復旧テストと安全確認が完了した').setRequired(true)),
 
+  new SlashCommandBuilder().setName('audit-recent').setDescription('直近の操作監査ログを確認します（管理者専用）')
+    .addIntegerOption(o=>o.setName('limit').setDescription('表示件数（1〜20）').setMinValue(1).setMaxValue(20)),
   new SlashCommandBuilder().setName('panel').setDescription('おひさまゲーム部の管理パネルを開きます'),
   new SlashCommandBuilder().setName('blog-submit').setDescription('ブログ記事を承認申請します')
     .addStringOption(o=>o.setName('title').setDescription('タイトル（100文字以内）').setMaxLength(100).setRequired(true))
