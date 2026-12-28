@@ -219,10 +219,7 @@ async function processApprovalDeadlines(){
         [request.target_type,request.id]
       );
     }
-    if(emergencyReminder){
-    await adminLog('🚨 緊急停止は継続中です。理由: '+String(emergencyReminder.reason||'未記録')+' / 復旧進捗: '+String(emergencyReminder.recoveryProgress||'未更新')+' / 次の対応を /recovery-progress で更新してください。');
-  }
-  for(const request of reminders){
+    for(const request of reminders){
       await db.query(
         "INSERT INTO audit_logs (action,target_type,target_id,after_state,success,detail) VALUES ('approval.reminder',$1,$2,'{\"reminded\":true}'::jsonb,true,'期限1時間前のリマインド')",
         [request.target_type,request.id]
@@ -246,6 +243,9 @@ async function processApprovalDeadlines(){
     await db.query('ROLLBACK').catch(()=>{});
     throw error;
   }finally{db.release();}
+  if(emergencyReminder){
+    await adminLog('🚨 緊急停止は継続中です。理由: '+String(emergencyReminder.reason||'未記録')+' / 復旧進捗: '+String(emergencyReminder.recoveryProgress||'未更新')+' / 次の対応を /recovery-progress で更新してください。');
+  }
   for(const request of reminders){
     await adminLog('⏰ 承認申請の期限が1時間以内です: '+request.id+' ('+request.target_type+')');
   }
