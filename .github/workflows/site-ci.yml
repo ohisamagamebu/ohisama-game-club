@@ -25,6 +25,7 @@ on:
       - "sponsor/**"
       - "assets/**"
       - "data/**"
+      - "scripts/**"
       - ".github/workflows/site-ci.yml"
 jobs:
   static-site-checks:
