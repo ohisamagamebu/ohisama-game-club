@@ -203,6 +203,33 @@ async function sendEmergencyReleaseCard(request){
   return channel.send({embeds:[embed],components:[row]});
 }
 
+async function startEmergencyReleaseOtp(interaction,requestId,decision){
+  await interaction.deferReply({ephemeral:true});
+  const found=await query(
+    "SELECT requested_by_discord_id,status,(expires_at>NOW()) AS active FROM approval_requests WHERE id=$1 AND target_type='emergency_stop_release'",
+    [requestId]
+  );
+  const request=found.rows[0];
+  if(!request||request.status!=='pending'||!request.active) return interaction.editReply('この解除申請は存在しない、処理済み、または期限切れです。');
+  if(request.requested_by_discord_id===interaction.user.id) return interaction.editReply('申請者本人は自分の申請を承認・却下できません。');
+  const challenge=await issueOtpChallenge({
+    userId:interaction.user.id,
+    action:'emergency_release_'+decision,
+    payload:{requestId,decision,channelId:interaction.channelId,messageId:interaction.message.id}
+  });
+  const user=await client.users.fetch(interaction.user.id);
+  try{
+    await user.send('おひさまゲーム部 管理操作の本人確認コードです。\\n\\n確認コード：'+challenge.code+'\\n有効期限：5分\\nこのコードは誰にも共有しないでください。');
+  }catch{
+    await invalidateOtpChallenge(challenge.id,interaction.user.id);
+    return interaction.editReply('DMを受信できないため、操作を中断しました。DiscordのDM受信設定を確認してください。');
+  }
+  const row=new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId('otp:verify:'+challenge.id).setLabel('確認コードを入力').setStyle(ButtonStyle.Primary)
+  );
+  return interaction.editReply({content:'本人確認コードをDMへ送信しました。5分以内に入力してください。コードは1時間に最大4回発行できます。',components:[row]});
+}
+
 async function processApprovalDeadlines(){
   const db=await pool.connect();
   let expired=[],reminders=[],emergencyReminder=null;
@@ -357,22 +384,23 @@ client.on(Events.InteractionCreate,async i=>{
       }
       await i.deferUpdate();return panelReply({reply:p=>i.followUp({...p,ephemeral:true})});
     }
+    if(i.isButton()&&i.customId.startsWith('otp:verify:')){
+      if(!isAdmin(i.member))return i.reply({content:'管理者専用機能です。',ephemeral:true});
+      const challengeId=i.customId.split(':').at(-1);
+      const challenge=await query(
+        'SELECT id FROM otp_challenges WHERE id=$1 AND discord_user_id=$2 AND completed_at IS NULL AND invalidated_at IS NULL AND expires_at>NOW()',
+        [challengeId,i.user.id]
+      );
+      if(!challenge.rows[0])return i.reply({content:'確認コードが無効または期限切れです。元の承認ボタンから再発行してください。',ephemeral:true});
+      const modal=new ModalBuilder().setCustomId('otp:submit:'+challengeId).setTitle('本人確認');
+      const code=new TextInputBuilder().setCustomId('code').setLabel('DMに届いた6桁の確認コード').setStyle(TextInputStyle.Short).setMinLength(6).setMaxLength(6).setRequired(true);
+      modal.addComponents(new ActionRowBuilder().addComponents(code));
+      return i.showModal(modal);
+    }
     if(i.isButton()&&i.customId.startsWith('emergency:release:')){
       if(!isAdmin(i.member))return i.reply({content:'管理者専用機能です。',ephemeral:true});
       const [, , action, requestId]=i.customId.split(':');
-      await i.deferUpdate();
-      const result=await decideEmergencyRelease(requestId,i.user.id,action==='approve'?'approve':'reject');
-      if(result.status==='approved'){
-        await i.message.edit({content:'解除承認済み・システム再開',embeds:i.message.embeds,components:[]});
-        await adminLog('EMERGENCY RESUMED: request '+requestId+' approved by '+i.user.id);
-        return i.followUp({content:'解除を承認し、システムを再開しました。',ephemeral:true});
-      }
-      if(result.status==='rejected'||result.status==='expired'){
-        await i.message.edit({content:result.status==='expired'?'解除申請は期限切れです。':'解除申請は却下されました。',embeds:i.message.embeds,components:[]});
-        await adminLog('EMERGENCY RESUME '+result.status.toUpperCase()+': request '+requestId+' by '+i.user.id);
-        return i.followUp({content:result.status==='expired'?'申請期限が切れています。':'解除申請を却下しました。',ephemeral:true});
-      }
-      return i.followUp({content:'承認を記録しました。',ephemeral:true});
+      return startEmergencyReleaseOtp(i,requestId,action==='approve'?'approve':'reject');
     }
     if(i.isButton()&&i.customId.startsWith('blog:')){
       const bits=i.customId.split(':'),action=bits[1],postId=bits[2];
@@ -389,6 +417,27 @@ client.on(Events.InteractionCreate,async i=>{
         await author?.send('ブログ「'+post.title+'」が承認され、公開されました！').catch(()=>{});
         await adminLog('BLOG APPROVED: '+post.id+' by '+i.user.id);
       }
+    }
+    if(i.isModalSubmit()&&i.customId.startsWith('otp:submit:')){
+      if(!isAdmin(i.member))return i.reply({content:'管理者専用機能です。',ephemeral:true});
+      await i.deferReply({ephemeral:true});
+      const challengeId=i.customId.split(':').at(-1);
+      const code=i.fields.getTextInputValue('code').trim();
+      const verification=await verifyOtpChallenge({challengeId,userId:i.user.id,code});
+      if(!verification.ok)return i.editReply(verification.reason);
+      if(!['emergency_release_approve','emergency_release_reject'].includes(verification.action)){
+        return i.editReply('確認コードの操作内容が一致しません。');
+      }
+      const payload=verification.payload||{};
+      const result=await decideEmergencyRelease(payload.requestId,i.user.id,payload.decision);
+      const channel=await client.channels.fetch(payload.channelId).catch(()=>null);
+      const message=channel?.messages?.fetch ? await channel.messages.fetch(payload.messageId).catch(()=>null) : null;
+      if(message&&(result.status==='approved'||result.status==='rejected'||result.status==='expired')){
+        const label=result.status==='approved'?'解除承認済み・システム再開':result.status==='rejected'?'解除申請は却下されました。':'解除申請は期限切れです。';
+        await message.edit({content:label,embeds:message.embeds,components:[]}).catch(console.error);
+      }
+      await adminLog('EMERGENCY RESUME '+result.status.toUpperCase()+': request '+payload.requestId+' by '+i.user.id);
+      return i.editReply(result.status==='approved'?'本人確認と別管理者承認が完了し、システムを再開しました。':result.status==='rejected'?'本人確認後、解除申請を却下しました。':result.status==='expired'?'本人確認中に申請期限が切れました。':'本人確認が完了しました。');
     }
     if(i.isModalSubmit()&&i.customId.startsWith('blog:reject-reason:')){
       if(!isAdmin(i.member))return i.reply({content:'管理者専用機能です。',ephemeral:true});
