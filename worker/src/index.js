@@ -2,7 +2,8 @@ import {
   checkDatabase,
   getPublicBlog,
   listPublicBlogs,
-  listPublicMembers
+  listPublicMembers,
+  recordPublicBlogView
 } from "./database.js";
 
 const MAX_CLOCK_SKEW_SECONDS = 5 * 60;
@@ -122,7 +123,7 @@ function corsHeaders(request, env) {
   const headers = { "Vary": "Origin" };
   if (origin && origin === (env.PUBLIC_SITE_ORIGIN || "https://ohisamagamebu.github.io")) {
     headers["Access-Control-Allow-Origin"] = origin;
-    headers["Access-Control-Allow-Methods"] = "GET, OPTIONS";
+    headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS";
     headers["Access-Control-Allow-Headers"] = "Content-Type";
   }
   return headers;
@@ -182,6 +183,28 @@ export default {
         return json({ items, limit, offset }, 200, { ...cors, "cache-control": "no-store" });
       } catch {
         return json({ error: "ブログ一覧を取得できませんでした。" }, 500, cors);
+      }
+    }
+
+    const viewMatch = url.pathname.match(/^\/api\/blogs\/([^/]+)\/view$/);
+    if (viewMatch && request.method === "POST") {
+      let identifier;
+      try { identifier = decodeURIComponent(viewMatch[1]); } catch { return json({ error: "記事IDが不正です。" }, 400, cors); }
+      if (!identifier || identifier.length > 200) return json({ error: "記事IDが不正です。" }, 400, cors);
+      const rawBody = await readLimitedBody(request);
+      if (rawBody === null) return json({ error: "Request body is too large." }, 413, cors);
+      if (rawBody === undefined) return json({ error: "Request body must be valid UTF-8." }, 400, cors);
+      let payload;
+      try { payload = JSON.parse(rawBody); } catch { return json({ error: "JSON形式が正しくありません。" }, 400, cors); }
+      if (!payload || typeof payload !== "object" || Array.isArray(payload)) return json({ error: "リクエスト形式が正しくありません。" }, 400, cors);
+      try {
+        const result = await recordPublicBlogView(env, identifier, payload.visitorToken);
+        return result.found
+          ? json({ found: true, counted: result.counted, viewCount: result.viewCount ?? null }, 200, { ...cors, "cache-control": "no-store" })
+          : json({ error: "Not Found" }, 404, cors);
+      } catch (error) {
+        if (error?.message === "INVALID_VISITOR_TOKEN") return json({ error: "閲覧セッションIDが不正です。" }, 400, cors);
+        return json({ error: "閲覧数を記録できませんでした。" }, 500, cors);
       }
     }
 
