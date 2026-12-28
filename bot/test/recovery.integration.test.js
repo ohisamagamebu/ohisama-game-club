@@ -7,7 +7,7 @@ test('incident-linked recovery workflow enforces independent review and snapshot
 }, async () => {
   const { pool } = await import('../src/db.js');
   const { approvePost, requestRepublishPost, unpublishPost } = await import('../src/services/blog.js');
-  const { getPublishedBlogPost } = await import('../src/services/blog-public.js');
+  const { getPublishedBlogPost, listPublishedBlogStats, recordPublishedBlogView } = await import('../src/services/blog-public.js');
   const {
     approveRecoveryTask, assignRecoveryTask, completeRecoveryTask, createIncident, createRecoveryTask,
     getRecoveryReport, listRecoveryTaskAssignments, testRecoveryTask, updateIncident, updateRecoveryTask
@@ -22,10 +22,18 @@ test('incident-linked recovery workflow enforces independent review and snapshot
       [slug]
     );
     blogPostId=inserted.rows[0].id;
+    const visitorOne=randomUUID();
+    const visitorTwo=randomUUID();
+    assert.equal((await recordPublishedBlogView(blogPostId,visitorOne)).counted,true,'first daily article view must be counted');
+    assert.equal((await recordPublishedBlogView(slug,visitorOne)).counted,false,'repeated daily view from the same session must be deduplicated');
+    assert.equal((await recordPublishedBlogView(blogPostId,visitorTwo)).counted,true,'a second anonymous session must count as another view');
+    const stats=await listPublishedBlogStats(10);
+    assert.equal(Number(stats.find(post=>post.id===blogPostId)?.viewCount),2,'admin stats must include deduplicated view counts');
     const hidden=await unpublishPost({postId:blogPostId,actorId:'ci-blog-admin',reason:'CI lifecycle test'});
     assert.equal(hidden.status,'hidden','unpublish must immediately hide a public post');
     assert.equal(await getPublishedBlogPost(blogPostId),null,'hidden posts must not be exposed by ID');
     assert.equal(await getPublishedBlogPost(slug),null,'hidden posts must not be exposed by slug');
+    assert.equal((await recordPublishedBlogView(blogPostId,randomUUID())).found,false,'hidden posts must not accept view events');
     const resubmitted=await requestRepublishPost({postId:blogPostId,actorId:'ci-republisher'});
     assert.equal(resubmitted.status,'pending','republish must return the hidden post to approval queue');
     await assert.rejects(approvePost(blogPostId,'ci-republisher'),/自分で承認|編集した管理者/);
@@ -145,6 +153,7 @@ test('incident-linked recovery workflow enforces independent review and snapshot
     assert.equal(report.approved_by_discord_id, 'ci-final-approver');
   } finally {
     if (blogPostId) {
+      await pool.query('DELETE FROM view_events WHERE post_id=$1',[blogPostId]);
       await pool.query('DELETE FROM blog_post_versions WHERE post_id=$1',[blogPostId]);
       await pool.query('DELETE FROM blog_images WHERE post_id=$1',[blogPostId]);
       await pool.query('DELETE FROM scheduled_jobs WHERE target_id=$1',[blogPostId]);
