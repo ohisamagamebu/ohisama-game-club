@@ -616,10 +616,12 @@ export async function editPostForReapproval({ postId, actorId, title, body }) {
 }
 
 
-export async function cleanupOrphanedBlogImages({ actorId, execute = false, minimumAgeHours = 24 } = {}) {
+export async function cleanupOrphanedBlogImages({ actorId, execute = false, minimumAgeHours = 24, now = Date.now() } = {}) {
   if (execute && !actorId) throw new Error('削除実行者を確認できません。');
   const ageHours = Math.max(24, Math.min(24 * 30, Number(minimumAgeHours) || 24));
-  const cutoff = Date.now() - ageHours * 60 * 60 * 1000;
+  const referenceTime = Number(now);
+  if (!Number.isFinite(referenceTime)) throw new Error('画像整理の基準時刻が不正です。');
+  const cutoff = referenceTime - ageHours * 60 * 60 * 1000;
   const db = execute ? await pool.connect() : null;
   try {
     if (db) {
