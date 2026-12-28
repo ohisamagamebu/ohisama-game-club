@@ -9,6 +9,7 @@ test('incident-linked recovery workflow enforces independent review and snapshot
   const { approvePost, requestRepublishPost, unpublishPost } = await import('../src/services/blog.js');
   const { getPublishedBlogPost, listPublishedBlogStats, recordPublishedBlogView } = await import('../src/services/blog-public.js');
   const { createWebsiteMember, listWebsiteMembers, setWebsiteMemberActive, updateWebsiteMember } = await import('../src/services/members.js');
+  const { issueOtpChallenge, verifyOtpChallenge } = await import('../src/services/otp.js');
   const {
     approveRecoveryTask, assignRecoveryTask, completeRecoveryTask, createIncident, createRecoveryTask,
     getRecoveryReport, listRecoveryTaskAssignments, testRecoveryTask, updateIncident, updateRecoveryTask
@@ -17,7 +18,20 @@ test('incident-linked recovery workflow enforces independent review and snapshot
   let taskId = null;
   let blogPostId = null;
   let websiteMemberId = null;
+  let otpChallengeId = null;
   try {
+    const otp = await issueOtpChallenge({
+      userId: 'ci-otp-admin',
+      action: 'admin_member_status',
+      payload: { memberId: 'member-ci', active: false }
+    });
+    otpChallengeId = otp.id;
+    const verifiedOtp = await verifyOtpChallenge({ challengeId: otp.id, userId: 'ci-otp-admin', code: otp.code });
+    assert.equal(verifiedOtp.ok, true, 'valid OTP must be accepted');
+    assert.equal(verifiedOtp.action, 'admin_member_status');
+    assert.deepEqual(verifiedOtp.payload, { memberId: 'member-ci', active: false });
+    assert.equal((await verifyOtpChallenge({ challengeId: otp.id, userId: 'ci-otp-admin', code: otp.code })).ok, false, 'OTP must be single-use');
+
     await assert.rejects(
       createWebsiteMember({ actorId: 'ci-member-admin', fields: { name: 'Invalid URL member', xUrl: 'http://x.com/example' } }),
       /HTTPSのURL/
@@ -194,6 +208,10 @@ test('incident-linked recovery workflow enforces independent review and snapshot
     if (websiteMemberId) {
       await pool.query("DELETE FROM audit_logs WHERE target_type='website_member' AND target_id=$1",[websiteMemberId]);
       await pool.query('DELETE FROM website_members WHERE id=$1',[websiteMemberId]);
+    }
+    if (otpChallengeId) {
+      await pool.query("DELETE FROM audit_logs WHERE target_type='otp_challenge' AND target_id=$1",[otpChallengeId]);
+      await pool.query('DELETE FROM otp_challenges WHERE id=$1',[otpChallengeId]);
     }
     await pool.end();
   }
