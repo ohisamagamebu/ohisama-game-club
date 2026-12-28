@@ -38,7 +38,7 @@ async function main() {
     try {
       const checksum = await sha256File(input);
       await decryptBackupFile(input, plaintext, key);
-      await run("pg_restore", ["--list", plaintext]);
+      await run("docker", ["run", "--rm", "-v", workdir + ":/backup", "--entrypoint", "pg_restore", "postgres:17-alpine", "--list", "/backup/verified.dump"]);
       const info = await stat(plaintext);
       if (info.size < 1) throw new Error("Decrypted backup is empty.");
       process.stdout.write(JSON.stringify({ verified: true, encryptedSha256: checksum, dumpBytes: info.size }) + "\n");
