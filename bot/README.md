@@ -33,7 +33,7 @@ Discordで投稿を受け付け、管理者の承認後に公開するBot/APIで
 - メンバー、記事編集履歴、複数承認、代理権限、バックアップ、障害、開発タスク等のDB基礎テーブル
 - `/backup-run`・`/backup-list`・`/backup-verify` による手動DBバックアップ、履歴確認、暗号化・チェックサム・アーカイブ構造の検証
 - `/backup-restore-preview` によるDBを変更しない復旧プレビュー（チェックサム・GCM認証・アーカイブ項目一覧を確認。実際の復元は行わない）
-- `/recovery-task-create`・`/recovery-task-assign`・`/recovery-task-list`・`/recovery-task-update`・`/recovery-task-complete`・`/recovery-task-test`・`/recovery-task-approve` による復旧タスク管理、期限設定、第三者テスト、管理者最終承認、報告書自動作成
+- `/recovery-task-create`・`/recovery-task-assign`・`/recovery-task-list`・`/recovery-task-update`・`/recovery-task-complete`・`/recovery-task-test`・`/recovery-task-approve` による復旧タスク管理、期限設定、24時間前通知・期限超過通知・24時間超過時のエスカレーション、第三者テスト、管理者最終承認、報告書自動作成
 - 暗号化キー設定時は毎日03:00（日本時間）に自動バックアップし、30日を過ぎた保存物を削除して履歴を保持
 
 ## まだ本番運用前に必要な実装
