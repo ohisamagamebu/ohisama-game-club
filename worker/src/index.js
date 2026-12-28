@@ -8,6 +8,7 @@ import {
 const MAX_CLOCK_SKEW_SECONDS = 5 * 60;
 const MAX_BLOG_LIMIT = 50;
 const MAX_BLOG_OFFSET = 1_000_000;
+const MAX_INTERACTION_BODY_BYTES = 1024 * 1024;
 
 function json(data, status = 200, headers = {}) {
   return new Response(JSON.stringify(data), {
@@ -49,8 +50,44 @@ async function verifyDiscordRequest(request, rawBody, publicKeyHex) {
   }
 }
 
+async function readLimitedBody(request) {
+  const declaredLength = Number(request.headers.get("content-length"));
+  if (Number.isFinite(declaredLength) && declaredLength > MAX_INTERACTION_BODY_BYTES) return null;
+  if (!request.body) return "";
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_INTERACTION_BODY_BYTES) {
+        await reader.cancel();
+        return null;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return undefined;
+  }
+}
+
 async function handleDiscordInteraction(request, env) {
-  const rawBody = await request.text();
+  const rawBody = await readLimitedBody(request);
+  if (rawBody === null) return json({ error: "Request body is too large." }, 413);
+  if (rawBody === undefined) return json({ error: "Request body must be valid UTF-8." }, 400);
   if (!(await verifyDiscordRequest(request, rawBody, env.DISCORD_PUBLIC_KEY))) {
     return json({ error: "Invalid Discord request signature." }, 401);
   }
