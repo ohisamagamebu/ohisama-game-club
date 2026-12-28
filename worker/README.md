@@ -15,6 +15,7 @@ tests pass.
   - `GET /api/members` — active website members.
   - `GET /api/blogs?limit=10&offset=0` — published blog list.
   - `GET /api/blogs/:identifier` — published blog detail by slug or UUID.
+  - `POST /api/blogs/:identifier/view` — anonymous daily per-session view counting, using an HMAC-SHA256 visitor hash and the existing daily uniqueness constraint.
 - `GET /health` performs a database connectivity check when required secrets exist.
 - Cron trigger scaffold for scheduled jobs.
 - Unit tests for Discord signatures, replay-window rejection, health configuration, and public API pagination validation.
@@ -24,7 +25,7 @@ under `bot/migrations/` still need to be applied to the Prisma Postgres
 instance before these routes can return data.
 
 Discord slash commands, button/modal workflows, write operations, scheduled
-publishing, view analytics, backups, recovery workflows, and R2 object storage
+publishing, view ranking/report APIs, backups, recovery workflows, and R2 object storage
 are **not yet ported**. The interaction endpoint deliberately returns an
 ephemeral migration notice instead of pretending an operation succeeded.
 
@@ -33,6 +34,7 @@ ephemeral migration notice instead of pretending an operation succeeded.
 Set these only with Wrangler secrets; never commit them:
 
 - `DISCORD_PUBLIC_KEY`: Discord application's public key.
+- `OTP_PEPPER`: random secret of at least 32 characters, used only to HMAC anonymous visitor session IDs.
 - `DATABASE_URL`: Prisma Postgres **direct** connection string
   (`db.prisma.io` host) for the `@prisma/ppg` serverless driver.
 
