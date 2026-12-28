@@ -3,6 +3,13 @@ import { pool } from '../db.js';
 const RECOVERY_PERMISSION = 'recovery:progress';
 const TASK_PERMISSION = 'recovery:tasks';
 
+async function assertRoleChangesEnabled(db) {
+  const stop = await db.query("SELECT value FROM system_settings WHERE key='emergency_stop' FOR SHARE");
+  if (stop.rows[0]?.value?.enabled === true) {
+    throw new Error('緊急停止中は代理権限の変更を実行できません。');
+  }
+}
+
 /**
  * Grant the only currently supported proxy scope: updating recovery progress
  * while emergency stop is active. A real server/blog administrator must call
@@ -21,6 +28,7 @@ export async function grantRecoveryProxy({ userId, grantedBy, hours, scope = 'pr
   const db = await pool.connect();
   try {
     await db.query('BEGIN');
+    await assertRoleChangesEnabled(db);
     const result = await db.query(
       "INSERT INTO admin_delegations (discord_user_id,granted_by_discord_id,permissions,valid_from,valid_until) VALUES ($1,$2,$3::jsonb,NOW(),NOW()+($4::int * interval '1 hour')) RETURNING id,discord_user_id,granted_by_discord_id,valid_from,valid_until",
       [userId, grantedBy, JSON.stringify(permissions), duration]
@@ -62,6 +70,7 @@ export async function revokeProxyDelegation({ delegationId, actorId }) {
   const db = await pool.connect();
   try {
     await db.query('BEGIN');
+    await assertRoleChangesEnabled(db);
     const found = await db.query(
       'SELECT id,discord_user_id,permissions,revoked_at FROM admin_delegations WHERE id=$1 FOR UPDATE',
       [delegationId]
