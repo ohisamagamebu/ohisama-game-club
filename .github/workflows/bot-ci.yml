@@ -5,11 +5,13 @@ on:
     paths:
       - "bot/**"
       - "scripts/check-deployment-docs.mjs"
+      - ".gitignore"
       - ".github/workflows/bot-ci.yml"
   pull_request:
     paths:
       - "bot/**"
       - "scripts/check-deployment-docs.mjs"
+      - ".gitignore"
       - ".github/workflows/bot-ci.yml"
 jobs:
   syntax-and-migrations:
