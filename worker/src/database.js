@@ -218,7 +218,7 @@ export async function updateBlogDraft(env, input) {
   const postId = String(input?.postId || "").trim();
   const title = String(input?.title || "").trim();
   const body = String(input?.body || "").trim();
-  if (!/^\\d{5,25}$/.test(actorId)) throw new Error("INVALID_DISCORD_USER_ID");
+  if (!/^\d{5,25}$/.test(actorId)) throw new Error("INVALID_DISCORD_USER_ID");
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(postId)) {
     throw new Error("下書きIDの形式が正しくありません。");
   }
