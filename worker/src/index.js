@@ -889,6 +889,15 @@ export default {
       }
 
       try {
+        const approvals=await processApprovalDeadlinesWorker(env);
+        for(const request of approvals.expired) await sendAdminLog(env,"⏰ 承認申請が期限切れになりました。\n"+request.target_type+" / "+request.id).catch(()=>{});
+        for(const request of approvals.reminders) await sendAdminLog(env,"⏳ 承認申請の期限まで1時間以内です。\n"+request.target_type+" / "+request.id+" / 申請者: <@"+request.requested_by_discord_id+">").catch(()=>{});
+        if(approvals.emergencyReminder) await sendAdminLog(env,"🚨 緊急停止は現在も有効です。\n理由: "+String(approvals.emergencyReminder.reason||"未記録")+"\n開始: "+String(approvals.emergencyReminder.stoppedAt||"不明")).catch(()=>{});
+      } catch {
+        // Approval expiry and emergency reminders are retried on the next Cron.
+      }
+
+      try {
         if (!(await checkDatabase(env))) return;
         const discordHealthy=await checkDiscordBotHealth(env);
         const siteUrl=new URL(env.PUBLIC_SITE_HEALTH_URL || env.PUBLIC_SITE_ORIGIN || "https://ohisamagamebu.github.io");
