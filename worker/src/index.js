@@ -23,7 +23,8 @@ import {
   rejectPendingBlog,
   issueOtpChallenge,
   invalidateOtpChallenge,
-  verifyOtpChallenge
+  verifyOtpChallenge,
+  publishDueScheduledPosts
 } from "./database.js";
 
 const MAX_CLOCK_SKEW_SECONDS = 5 * 60;
@@ -688,7 +689,22 @@ export default {
     return json({ error: "Not Found" }, 404, cors);
   },
 
-  async scheduled(_event, _env, _ctx) {
-    // Publishing, backups and incident monitoring are migrated in later stages.
+  async scheduled(_event, env, ctx) {
+    const task = (async () => {
+      try {
+        const posts = await publishDueScheduledPosts(env, 20);
+        for (const post of posts) {
+          await sendUserDirectMessage(
+            env,
+            post.authorId,
+            "ブログ「" + post.title + "」を予約日時に公開しました！"
+          ).catch(() => {});
+        }
+      } catch {
+        // Scheduled failures are retried by the next Cron invocation.
+      }
+    })();
+    if (ctx?.waitUntil) ctx.waitUntil(task);
+    else await task;
   }
 };
