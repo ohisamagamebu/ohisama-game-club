@@ -47,6 +47,16 @@ test('incident-linked recovery workflow enforces independent review and snapshot
     websiteMemberId = createdMember.id;
     assert.match(websiteMemberId, /^member-[a-f0-9]{12}$/);
     assert.ok((await listWebsiteMembers()).some(member => member.id === websiteMemberId));
+    const stopSetting = (await pool.query("SELECT value FROM system_settings WHERE key='emergency_stop'")).rows[0];
+    try {
+      await pool.query("UPDATE system_settings SET value=$1::jsonb WHERE key='emergency_stop'", [JSON.stringify({ ...(stopSetting?.value || {}), enabled: true })]);
+      await assert.rejects(
+        setWebsiteMemberActive({ memberId: websiteMemberId, active: false, actorId: 'ci-member-admin' }),
+        /緊急停止中/
+      );
+    } finally {
+      await pool.query("UPDATE system_settings SET value=$1::jsonb WHERE key='emergency_stop'", [JSON.stringify(stopSetting?.value || { enabled: false })]);
+    }
     const editedMember = await updateWebsiteMember({
       memberId: websiteMemberId, actorId: 'ci-member-admin', fields: { name: 'CI member profile updated' }
     });
