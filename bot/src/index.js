@@ -4,6 +4,7 @@ import {ActionRowBuilder,ButtonBuilder,ButtonStyle,Client,EmbedBuilder,Events,Ga
 import {config} from './config.js';
 import {pool,query,healthCheck} from './db.js';
 import {audit} from './services/audit.js';
+import {getPublishedBlogPost} from './services/blog-public.js';
 import {addDraftImage,approvePost,editPostForReapproval,listMyDrafts,publishDueScheduledPosts,requestRepublishPost,rejectPost,removeDraftImage,replaceDraftImage,saveDraft,submitDraftForApproval,submitPost,unpublishPost,updateDraft} from './services/blog.js';
 import {issueOtpChallenge,invalidateOtpChallenge,verifyOtpChallenge} from './services/otp.js';
 import {grantRecoveryProxy,hasProxyPermission,listProxyDelegations,revokeProxyDelegation} from './services/delegations.js';
@@ -45,10 +46,12 @@ app.get('/api/blogs',async(req,res)=>{
     res.setHeader('Cache-Control','public, max-age=30, stale-while-revalidate=60');res.json({items:r.rows,limit,offset});
   }catch(e){console.error(e);res.status(500).json({error:'ブログ一覧を取得できませんでした。'});}
 });
-app.get('/api/blogs/:slug',async(req,res)=>{
+app.get('/api/blogs/:identifier',async(req,res)=>{
   try{
-    const r=await query("SELECT p.id,p.slug,p.title,p.body_markdown AS body,p.summary,p.author_name AS author,p.author_member_id AS \"authorId\",p.is_official AS official,p.published_at AS \"publishedAt\",COALESCE(json_agg(json_build_object('url',i.public_url,'position',i.position) ORDER BY i.position) FILTER(WHERE i.id IS NOT NULL),'[]') AS images FROM blog_posts p LEFT JOIN blog_images i ON i.post_id=p.id WHERE p.slug=$1 AND p.status='published' AND p.published_at<=NOW() GROUP BY p.id",[req.params.slug]);
-    if(!r.rows[0]) return res.sendStatus(404);res.setHeader('Cache-Control','public, max-age=30, stale-while-revalidate=60');res.json(r.rows[0]);
+    const post=await getPublishedBlogPost(req.params.identifier);
+    if(!post) return res.sendStatus(404);
+    res.setHeader('Cache-Control','public, max-age=30, stale-while-revalidate=60');
+    return res.json(post);
   }catch(e){console.error(e);res.status(500).json({error:'ブログ記事を取得できませんでした。'});}
 });
 function isAdmin(memberOrInteraction){
