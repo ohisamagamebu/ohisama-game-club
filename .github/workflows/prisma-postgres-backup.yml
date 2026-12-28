@@ -1,0 +1,67 @@
+name: Prisma Postgres encrypted backup
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 3 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: prisma-postgres-encrypted-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Check required secrets
+        shell: bash
+        env:
+          DATABASE_URL: ${{ secrets.PRISMA_DATABASE_URL }}
+          BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
+        run: |
+          test -n "$DATABASE_URL" || { echo "::error::PRISMA_DATABASE_URL secret is missing"; exit 1; }
+          test -n "$BACKUP_ENCRYPTION_KEY" || { echo "::error::BACKUP_ENCRYPTION_KEY secret is missing"; exit 1; }
+          [[ "$BACKUP_ENCRYPTION_KEY" =~ ^[a-fA-F0-9]{64}$ ]] || { echo "::error::BACKUP_ENCRYPTION_KEY must be 64 hexadecimal characters"; exit 1; }
+
+      - name: Create PostgreSQL 17 custom-format dump
+        shell: bash
+        env:
+          DATABASE_URL: ${{ secrets.PRISMA_DATABASE_URL }}
+        run: |
+          mkdir -p .backup
+          docker run --rm --network host \
+            -e DATABASE_URL \
+            -v "$PWD/.backup:/backup" \
+            --entrypoint sh postgres:17-alpine -ec \
+            'pg_dump --format=custom --no-owner --no-acl --file=/backup/database.dump "$DATABASE_URL"'
+          test -s .backup/database.dump
+          size=$(stat -c%s .backup/database.dump)
+          test "$size" -le 2147483648 || { echo "::error::Database dump exceeds the 2 GiB project safety limit"; exit 1; }
+
+      - name: Encrypt and verify the archive
+        env:
+          BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
+        run: |
+          node scripts/prisma-backup.mjs encrypt .backup/database.dump .backup/database.dump.enc
+          node scripts/prisma-backup.mjs verify .backup/database.dump.enc
+          rm -f .backup/database.dump
+
+      - name: Upload encrypted backup (30-day rolling retention)
+        uses: actions/upload-artifact@v4
+        with:
+          name: prisma-postgres-encrypted-backup-${{ github.run_id }}
+          path: |
+            .backup/database.dump.enc
+            .backup/database.dump.enc.sha256
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0
