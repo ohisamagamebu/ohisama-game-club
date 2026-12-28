@@ -493,8 +493,21 @@ client.on(Events.InteractionCreate,async i=>{
     if(i.isChatInputCommand()&&i.commandName==='recovery-task-list'){
       if(!isAdmin(i)&&!await hasProxyPermission(i.user.id,'recovery:tasks'))return i.reply({content:'復旧タスク閲覧権限が必要です。',ephemeral:true});
       const rows=await listRecoveryTasks(i.options.getInteger('limit')||10);
-      const body=rows.length?rows.map(t=>'**'+t.title+'**\nID：'+t.id+'\n状態：'+t.status+' / '+t.severity+'\n期限：'+(t.due_at?new Date(t.due_at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'}):'未設定')+'\n担当：'+(Array.isArray(t.assignees)&&t.assignees.length?t.assignees.join(', '):'未割当')).join('\n\n'):'復旧タスクはありません。';
-      return i.reply({content:body.slice(0,1900),ephemeral:true});
+      if(!rows.length)return i.reply({content:'復旧タスクはありません。',ephemeral:true});
+      const entries=rows.map(t=>{
+        const progress=String(t.progress_note||'').trim();
+        return '**'+t.title+'**\\nID：'+t.id+'\\n状態：'+t.status+' / '+t.severity+'\\n期限：'+(t.due_at?new Date(t.due_at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'}):'未設定')+'\\n担当：'+(Array.isArray(t.assignees)&&t.assignees.length?t.assignees.join(', '):'未割当')+'\\n進捗：'+(progress?progress.slice(0,180)+(progress.length>180?'…':''):'未記入')+'\\n関連障害：'+(t.incident_id||'なし')+'\\n最終更新：'+(t.updated_at?new Date(t.updated_at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'}):'不明');
+      });
+      const chunks=[];
+      let chunk='';
+      for(const entry of entries){
+        const next=chunk?chunk+'\\n\\n'+entry:entry;
+        if(next.length>1800&&chunk){chunks.push(chunk);chunk=entry;}else{chunk=next;}
+      }
+      if(chunk)chunks.push(chunk);
+      await i.reply({content:chunks[0],ephemeral:true,allowedMentions:{parse:[]}});
+      for(const extra of chunks.slice(1))await i.followUp({content:extra,ephemeral:true,allowedMentions:{parse:[]}});
+      return;
     }
     if(i.isChatInputCommand()&&i.commandName==='recovery-task-update'){
       if(!isAdmin(i)&&!await hasProxyPermission(i.user.id,'recovery:tasks'))return i.reply({content:'復旧タスク更新の代理権限が必要です。',ephemeral:true});
