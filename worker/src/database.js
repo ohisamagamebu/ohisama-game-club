@@ -1768,7 +1768,7 @@ export async function unpublishPostWorker(env, input) {
     `;
     const rows=await tx.sql`
       UPDATE blog_posts SET status='hidden',scheduled_at=NULL,updated_at=NOW()
-      WHERE id=${postId}::uuid RETURNING id,title,status
+      WHERE id=${postId}::uuid RETURNING id,title,author_discord_id AS "authorId",status
     `.collect();
     await tx.sql.exec`
       INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,before_state,after_state,success)
