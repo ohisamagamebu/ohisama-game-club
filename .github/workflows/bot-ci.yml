@@ -55,11 +55,13 @@ jobs:
       - run: npm install
       - run: npm run check
       - run: npm test
+      - name: Build production Docker image
+        run: docker build -t ohisama-discord-blog-bot:ci .
       - name: Apply all database migrations
         run: npm run migrate
       - name: Verify migration idempotency and checksums
         run: npm run migrate
-      - name: Test incident and recovery workflow against PostgreSQL
+      - name: Test blog visibility and incident recovery workflows against PostgreSQL
         env:
           CI_DB_TESTS: "1"
         run: npm run test:db
