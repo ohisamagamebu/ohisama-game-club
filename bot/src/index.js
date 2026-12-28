@@ -32,9 +32,11 @@ app.get('/api/blogs/:slug',async(req,res)=>{
     if(!r.rows[0]) return res.sendStatus(404);res.setHeader('Cache-Control','public, max-age=30, stale-while-revalidate=60');res.json(r.rows[0]);
   }catch(e){console.error(e);res.status(500).json({error:'ブログ記事を取得できませんでした。'});}
 });
-function isAdmin(member){
-  if(!member)return false;
-  return Boolean(member.permissions?.has('Administrator')||[...config.blogAdminRoleIds,...config.serverAdminRoleIds].some(id=>member.roles?.cache?.has(id)));
+function isAdmin(interaction){
+  if(interaction.memberPermissions?.has('Administrator')) return true;
+  const member=interaction.member;
+  const roles=member?.roles?.cache ? [...member.roles.cache.keys()] : (Array.isArray(member?.roles) ? member.roles : []);
+  return [...config.blogAdminRoleIds,...config.serverAdminRoleIds].some(id=>roles.includes(id));
 }
 async function adminLog(text){
   const ch=await client.channels.fetch(config.logChannelId).catch(()=>null);
@@ -65,7 +67,7 @@ async function panelReply(interaction){
 client.on(Events.InteractionCreate,async i=>{
   try{
     if(i.isChatInputCommand()&&i.commandName==='panel'){
-      if(!isAdmin(i.member))return i.reply({content:'管理者専用機能です。',ephemeral:true});
+      if(!isAdmin(i))return i.reply({content:'管理者専用機能です。',ephemeral:true});
       await audit({actorId:i.user.id,action:'panel.open',targetType:'admin_panel'});return panelReply(i);
     }
     if(i.isChatInputCommand()&&i.commandName==='blog-submit'){
