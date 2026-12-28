@@ -81,7 +81,13 @@ async function assertWritesEnabled(client) {
   const result = await client.query(
     "SELECT value FROM system_settings WHERE key='emergency_stop' FOR SHARE"
   );
-  if (result.rows[0]?.value?.enabled === true) {
+  const setting = result.rows[0]?.value;
+  // Fail closed: a missing or malformed emergency-stop setting must never
+  // silently permit a write operation.
+  if (!setting || typeof setting !== 'object' || typeof setting.enabled !== 'boolean') {
+    throw new Error('緊急停止設定を確認できないため、安全のため書き込みを停止しました。');
+  }
+  if (setting.enabled) {
     throw new Error('現在システムは緊急停止中です。ブログの投稿・承認・却下は停止されています。');
   }
 }
@@ -327,7 +333,12 @@ export async function publishDueScheduledPosts(batchSize = 10) {
     const stop = await client.query(
       "SELECT value FROM system_settings WHERE key='emergency_stop' FOR SHARE"
     );
-    if (stop.rows[0]?.value?.enabled === true) {
+    const stopSetting = stop.rows[0]?.value;
+    // Fail closed if the emergency-stop control cannot be read reliably.
+    if (!stopSetting || typeof stopSetting !== 'object' || typeof stopSetting.enabled !== 'boolean') {
+      throw new Error('緊急停止設定を確認できないため、予約投稿の公開を保留しました。');
+    }
+    if (stopSetting.enabled) {
       await client.query('COMMIT');
       return [];
     }
