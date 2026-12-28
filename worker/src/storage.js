@@ -122,3 +122,48 @@ export async function deleteCloudinaryImage(env, publicId) {
   const result = await response.json().catch(() => ({}));
   return response.ok && result.result === "ok";
 }
+
+
+export async function listOrphanedCloudinaryImages(env, referencedKeys, minimumAgeDays = 7) {
+  const { cloudName, apiKey, apiSecret } = cloudinaryConfig(env);
+  const referenced = new Set(Array.isArray(referencedKeys) ? referencedKeys : []);
+  const ageDays = Math.max(7, Math.min(365, Number(minimumAgeDays) || 7));
+  const cutoff = Date.now() - ageDays * 24 * 60 * 60 * 1000;
+  const fetcher = typeof env.IMAGE_FETCH === "function" ? env.IMAGE_FETCH : fetch;
+  const authorization = "Basic " + btoa(apiKey + ":" + apiSecret);
+  const candidates = [];
+  let cursor = null;
+  let pages = 0;
+  let scanned = 0;
+
+  do {
+    const url = new URL(`https://api.cloudinary.com/v1_1/${cloudName}/resources/image/upload`);
+    url.searchParams.set("prefix", "ohisama-blog/");
+    url.searchParams.set("max_results", "500");
+    if (cursor) url.searchParams.set("next_cursor", cursor);
+    const response = await fetcher(url.toString(), {
+      method: "GET",
+      headers: { Authorization: authorization },
+      signal: AbortSignal.timeout(15000)
+    });
+    if (!response.ok) throw new Error("CLOUDINARY_ADMIN_API_FAILED");
+    const data = await response.json().catch(() => null);
+    if (!data || !Array.isArray(data.resources)) throw new Error("CLOUDINARY_ADMIN_RESPONSE_INVALID");
+    scanned += data.resources.length;
+    for (const asset of data.resources) {
+      if (typeof asset.public_id !== "string" || !asset.public_id.startsWith("ohisama-blog/")) continue;
+      if (referenced.has(asset.public_id)) continue;
+      const createdAt = Date.parse(asset.created_at || "");
+      if (!Number.isFinite(createdAt) || createdAt > cutoff) continue;
+      candidates.push({
+        publicId: asset.public_id,
+        createdAt: asset.created_at,
+        bytes: Number.isSafeInteger(asset.bytes) ? asset.bytes : 0
+      });
+    }
+    cursor = typeof data.next_cursor === "string" && data.next_cursor.length ? data.next_cursor : null;
+    pages += 1;
+  } while (cursor && pages < 5);
+
+  return { candidates, scanned, pages, truncated: Boolean(cursor), minimumAgeDays: ageDays };
+}
