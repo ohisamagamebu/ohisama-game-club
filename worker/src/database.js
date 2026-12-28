@@ -308,6 +308,10 @@ export async function addDraftImage(env, input) {
       `.collect();
       if (!slots[0]) throw new Error("下書きの写真は最大10枚です。先に不要な写真を削除してください。");
       const position = Number(slots[0].position);
+      const beforeCounts = await tx.sql`
+        SELECT COUNT(*)::int AS count FROM blog_images WHERE post_id = ${postId}::uuid
+      `.collect();
+      const beforeCount = Number(beforeCounts[0]?.count || 0);
       uploaded = await uploadDiscordImage(env, attachment, postId, position);
       await tx.sql.exec`
         INSERT INTO blog_images
