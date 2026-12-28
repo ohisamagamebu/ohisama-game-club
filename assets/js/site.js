@@ -167,12 +167,12 @@
         filtered=filtered.filter(b=>[b.title,b.summary,b.author].some(value=>String(value||'').toLocaleLowerCase('ja').includes(query)));
       }
       currentArchiveFilteredCount=filtered.length;
-      if(blogResultCount) blogResultCount.textContent=blogSearchQuery ? `検索結果：${filtered.length}件` : `全${filtered.length}件`;
+      if(blogResultCount) blogResultCount.textContent=blogSearchQuery ? `検索結果：${filtered.length}件${blogApiHasMore?'（読み込み済み）':''}` : `全${filtered.length}件${blogApiHasMore?'以上':''}`;
       if(latestBlog) {
         const latest=filtered[0];
         latestBlog.innerHTML=latest ? `<a class="blog-feature" href="${blogUrl(latest.id)}"><div class="blog-feature-photo">${blogImage(latest)}</div><div class="blog-feature-copy"><p class="eyebrow">${latest.official?'OFFICIAL BLOG':'MEMBER BLOG'}</p><h3>${esc(latest.title)}</h3><p>${esc(latest.summary || '')}</p><div class="blog-feature-meta"><span>${esc(latest.author || 'おひさまゲーム部')}</span><time>${dateFmt(latest.date)}</time></div><b>記事を読む →</b></div></a>` : '<p class="empty-state">このメンバーのブログはまだありません。</p>';
       }
-      if(blogGrid) blogGrid.innerHTML=filtered.slice(0,blogArchivePage*10).map(blogArchiveCard).join('') || '<p class="empty-state">ブログ記事を準備中です。</p>';
+      if(blogGrid) blogGrid.innerHTML=filtered.slice(0,blogArchivePage*10).map(blogArchiveCard).join('') || (blogSearchQuery ? '<p class="empty-state">検索条件に一致するブログはありません。</p>' : '<p class="empty-state">ブログ記事を準備中です。</p>');
       const loadMore=document.getElementById('blog-load-more');
       if(loadMore){
         const remaining=Math.max(0,filtered.length-blogArchivePage*10);
