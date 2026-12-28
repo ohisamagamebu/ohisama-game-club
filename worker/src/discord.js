@@ -88,7 +88,7 @@ export async function editBlogReviewMessage(env, channelId, messageId, content) 
 
 export async function sendEmergencyReleaseCard(env, request) {
   const channelId=env.ADMIN_REVIEW_CHANNEL_ID;
-  if(typeof channelId!=="string"||!/^\\d{5,25}$/.test(channelId)) throw new Error("ADMIN_REVIEW_CHANNEL_ID_NOT_CONFIGURED");
+  if(typeof channelId!=="string"||!/^\d{5,25}$/.test(channelId)) throw new Error("ADMIN_REVIEW_CHANNEL_ID_NOT_CONFIGURED");
   const reason=String(request?.request_details?.reason||"未記録").slice(0,1000);
   const message=await discordRequest(env, `/channels/${channelId}/messages`, "POST", {
     embeds:[{
@@ -114,7 +114,7 @@ export async function sendEmergencyReleaseCard(env, request) {
 }
 
 export async function editEmergencyReleaseCard(env, channelId, messageId, status) {
-  if(!/^\\d{5,25}$/.test(String(channelId||""))||!/^\\d{5,25}$/.test(String(messageId||""))) {
+  if(!/^\d{5,25}$/.test(String(channelId||""))||!/^\d{5,25}$/.test(String(messageId||""))) {
     throw new Error("INVALID_DISCORD_MESSAGE_REFERENCE");
   }
   const labels={
