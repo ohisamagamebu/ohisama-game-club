@@ -37,5 +37,8 @@ GitHub Pages の `main` / `/(root)` に、このフォルダの中身をアッ�
 - 公開先URL: https://ohisamagamebu.github.io/ohisama-game-club/
 
 
+## DiscordブログBotの導入
+Bot/APIの本番導入手順、必要なSecret、Discord設定、リリース前チェックは [bot/docs/DEPLOYMENT.md](bot/docs/DEPLOYMENT.md) を参照してください。Bot/APIは別のコンテナホストで稼働させます。現在は開発ブランチでの検証段階で、本番接続・Bot招待・mainへのマージは未実施です。
+
 ## Discordブログとの連携
 `data/blog-config.json` の `apiBaseUrl` に、Bot/APIをHTTPSで公開したURL（例: `https://blog-api.example.com`）を設定すると、HOMEとBLOG一覧・記事詳細が承認済みブログAPIから記事を取得します。空欄の場合は従来の `data/blog.json` を表示するため、APIの準備中も既存サイトを表示できます。API側の `PUBLIC_SITE_ORIGIN` にはGitHub Pagesのオリジン `https://ohisamagamebu.github.io` を設定してください。
