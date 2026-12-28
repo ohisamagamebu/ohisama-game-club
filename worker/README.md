@@ -16,28 +16,43 @@ tests pass.
   - `GET /api/blogs?limit=10&offset=0` — published blog list.
   - `GET /api/blogs/:identifier` — published blog detail by slug or UUID.
   - `POST /api/blogs/:identifier/view` — anonymous daily per-session view counting, using an HMAC-SHA256 visitor hash and the existing daily uniqueness constraint.
+- Discord slash commands:
+  - `/blog-draft` — save a private draft with up to 10 validated Discord image attachments.
+  - `/blog-my-drafts` — privately list the caller's drafts.
+  - `/blog-stats` — privately show the published blog view ranking; requires Discord Administrator permission or a configured admin role.
+- Deferred interaction responses for database-backed commands, followed by an interaction-webhook edit.
+- Cloudinary image adapter with signed server-side uploads, strict Discord CDN host validation, MIME/magic-byte checks, 8 MB per-image limit, and cleanup on database transaction failure.
+- Blog draft creation runs in a Prisma Postgres transaction, checks the emergency-stop setting, and writes an audit record.
 - `GET /health` performs a database connectivity check when required secrets exist.
 - Cron trigger scaffold for scheduled jobs.
-- Unit tests for Discord signatures, replay-window rejection, health configuration, and public API pagination validation.
+- Unit tests for signatures, replay-window rejection, health configuration, public API pagination, interaction routing, admin authorization, and image validation/upload signing.
 
 The public API routes query the existing PostgreSQL schema. The SQL migrations
 under `bot/migrations/` still need to be applied to the Prisma Postgres
-instance before these routes can return data.
+instance before data-backed routes can return real records.
 
-Discord slash commands, button/modal workflows, write operations, scheduled
-publishing, view ranking/report APIs, backups, recovery workflows, and R2 object storage
-are **not yet ported**. The interaction endpoint deliberately returns an
-ephemeral migration notice instead of pretending an operation succeeded.
+Blog submission for approval, review-channel notifications, approval/rejection
+buttons, OTP workflows, draft editing/image replacement, scheduled publishing,
+the remaining Discord commands, backups, and recovery workflows are **not yet
+ported**. Commands not yet ported return a clear migration notice rather than
+pretending the operation succeeded.
 
 ## Secrets
 
 Set these only with Wrangler secrets; never commit them:
 
 - `DISCORD_PUBLIC_KEY`: Discord application's public key.
-- `OTP_PEPPER`: random secret of at least 32 characters, used only to HMAC anonymous visitor session IDs.
-- `BLOG_ADMIN_ROLE_IDS`, `SERVER_ADMIN_ROLE_IDS`: optional comma-separated Discord role IDs allowed to use admin-only Worker commands such as `/blog-stats`.
 - `DATABASE_URL`: Prisma Postgres **direct** connection string
   (`db.prisma.io` host) for the `@prisma/ppg` serverless driver.
+- `OTP_PEPPER`: random secret of at least 32 characters, used to HMAC anonymous visitor session IDs.
+- `BLOG_ADMIN_ROLE_IDS`, `SERVER_ADMIN_ROLE_IDS`: optional comma-separated Discord role IDs allowed to use admin-only Worker commands.
+- `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`: Cloudinary credentials used only by the Worker for signed image uploads and cleanup.
+
+The Cloudinary Free plan advertises no credit card requirement and 25 monthly
+credits. Credits are shared across storage, bandwidth, and transformations, so
+usage must be monitored. The Worker does not configure billing or upgrade the
+account. Cloudinary was chosen instead of R2 because R2 activation may require
+a payment method, which conflicts with the project's no-card requirement.
 
 The Discord Bot Token will be added only when a migrated feature needs outbound
 Discord REST calls. The public key is not a Bot Token.
@@ -55,13 +70,6 @@ npx wrangler dev
 ## Deployment safety
 
 Do not configure the production Discord Interactions Endpoint URL until the
-migration has full feature parity, signature tests, database integration
-tests, and an explicit release approval. The existing Gateway bot must remain
-the active production implementation until then.
-
-## Storage decision
-
-Do not use Workers KV for article image binaries. KV is intended for small
-key-value data and has low write quotas on the free plan. Evaluate Cloudflare
-R2 for image objects, and verify the current no-card signup and free-tier
-eligibility before choosing it. Keep Prisma Postgres as the system of record.
+migration has full feature parity, signature tests, real database integration
+tests, and explicit release approval. The existing Gateway bot must remain the
+active production implementation until then.
