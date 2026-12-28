@@ -49,6 +49,8 @@ OTP_PEPPER と BACKUP_ENCRYPTION_KEY は別々に生成します。生成例：
 
 鍵を紛失すると暗号化バックアップを復号できません。バックアップ鍵はパスワード管理庫等へ別途安全に保管し、アクセス権と復旧手順を確認してください。
 
+`S3_ENDPOINT` は HTTPS を必須とし、ローカルテスト時のみ localhost の HTTP を許可します。`PUBLIC_SITE_ORIGIN` はパスを含まないサイトOrigin（例：`https://ohisamagamebu.github.io`）を指定します。いずれも資格情報やクエリ文字列をURLへ埋め込まず、専用の環境変数へ設定してください。
+
 画像の公開URLはストレージごとに形式が異なるため、`S3_PUBLIC_BASE_URL` を必ず明示します。値は「バケット名まで含む公開URLのルート」で、画像キーを後ろに追加したURLがブラウザーから読める必要があります。例：
 - Supabase Storage: `https://<project>.supabase.co/storage/v1/object/public/<bucket>`
 - S3 path-style: `https://s3.example.com/<bucket>`
