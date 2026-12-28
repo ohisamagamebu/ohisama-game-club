@@ -93,7 +93,8 @@ async function createBackup(actorId, kind) {
     const cipher = createCipheriv('aes-256-gcm', key, iv);
     await pipeline(createReadStream(dumpPath), cipher, createWriteStream(encryptedPath, { mode: 0o600 }));
     const authTag = cipher.getAuthTag();
-    const header = Buffer.from(MAGIC + ':' + iv.toString('hex') + ':' + authTag.toString('hex') + '\n', 'utf8');
+    const header = Buffer.from(MAGIC + ':' + iv.toString('hex') + ':' + authTag.toString('hex') + '
+', 'utf8');
     await writeFile(fullPath, header, { mode: 0o600 });
     const hash = createHash('sha256');
     hash.update(header);
@@ -129,7 +130,10 @@ async function createBackup(actorId, kind) {
   }
 }
 
-export async function createManualBackup(actorId) { return createBackup(actorId, 'manual'); }\nexport async function createAutomaticBackup() { return createBackup(null, 'automatic'); }\n\nexport async function verifyBackup(backupId, actorId) {
+export async function createManualBackup(actorId) { return createBackup(actorId, 'manual'); }
+export async function createAutomaticBackup() { return createBackup(null, 'automatic'); }
+
+export async function verifyBackup(backupId, actorId) {
   const key = encryptionKey();
   const found = await pool.query(
     "SELECT id,storage_key,checksum,status,size_bytes FROM backup_runs WHERE id=$1 AND kind IN ('manual','automatic')",
