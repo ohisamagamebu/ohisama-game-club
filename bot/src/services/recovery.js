@@ -130,9 +130,10 @@ export async function approveRecoveryTask({ taskId, actorId }) {
   const db = await pool.connect();
   try {
     await db.query('BEGIN');
-    const found = await db.query('SELECT t.*,i.summary AS incident_summary,i.root_cause,i.impact,i.stopped_at,i.recovered_at,i.prevention FROM development_tasks t LEFT JOIN incidents i ON i.id=t.incident_id WHERE t.id=$1 FOR UPDATE OF t', [taskId]);
+    const found = await db.query('SELECT t.*,i.summary AS incident_summary,i.status AS incident_status,i.root_cause,i.impact,i.stopped_at,i.recovered_at,i.prevention FROM development_tasks t LEFT JOIN incidents i ON i.id=t.incident_id WHERE t.id=$1 FOR UPDATE OF t', [taskId]);
     const task = found.rows[0];
     if (!task || task.status !== 'verified') throw new Error('第三者テスト合格済みのタスクだけ最終承認できます。');
+    if (task.incident_id && (task.incident_status !== 'resolved' || !task.root_cause || !task.impact || !task.stopped_at || !task.recovered_at || !task.prevention)) throw new Error('関連障害の原因・影響・停止/復旧時刻・再発防止策を記録し、障害状態を「解決済み」にしてから最終承認してください。');
     if (task.created_by_discord_id === actorId || task.completed_by_discord_id === actorId || task.tested_by_discord_id === actorId) {
       throw new Error('作成者・作業完了者・テスト担当者は最終承認できません。別の管理者が承認してください。');
     }
@@ -219,8 +220,8 @@ export async function createIncident({ severity, summary, rootCause, impact, act
   try {
     await db.query('BEGIN');
     const result = await db.query(
-      `INSERT INTO incidents(severity,status,summary,root_cause,impact,stopped_at,created_by_discord_id,details)
-       VALUES($1,'open',$2,$3,$4,NOW(),$5,$6::jsonb) RETURNING *`,
+      `INSERT INTO incidents(severity,status,summary,root_cause,impact,created_by_discord_id,details)
+       VALUES($1,'open',$2,$3,$4,$5,$6::jsonb) RETURNING *`,
       [severity, cleanSummary, cleanCause, cleanImpact, actorId, JSON.stringify({ rootCause: cleanCause, impact: cleanImpact })]
     );
     const incident = result.rows[0];
