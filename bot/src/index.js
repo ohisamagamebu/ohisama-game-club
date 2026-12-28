@@ -364,7 +364,7 @@ client.on(Events.InteractionCreate,async i=>{
       if(!isAdmin(i))return i.reply({content:'管理者専用機能です。',ephemeral:true});
       const state=(await query("SELECT value FROM system_settings WHERE key='emergency_stop'")).rows[0]?.value||{enabled:false};
       return i.reply({content:state.enabled
-        ? '🚨 緊急停止中\n理由：'+String(state.reason||'未記録')+'\n開始：'+String(state.stoppedAt||'不明')+'\n復旧進捗：'+String(state.recoveryProgress||'未更新')+'\n実行者ID：'+String(state.actorId||'不明')
+        ? '🚨 緊急停止中\n理由：'+String(state.reason||'未記録')+'\n開始：'+String(state.stoppedAt||'不明')+'\n復旧進捗：'+String(state.recoveryProgress||'未更新')+'\n障害ID：'+String(state.incidentId||'未登録')+'\n実行者ID：'+String(state.actorId||'不明')
         : '☀️ 緊急停止は有効になっていません。',ephemeral:true});
     }
     if(i.isChatInputCommand()&&i.commandName==='emergency-stop'){
