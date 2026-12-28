@@ -23,6 +23,7 @@ tests pass.
   database transaction failure.
 - Incident creation/updates, enhanced-monitoring guardrails, recovery task assignment/history, assignee-only progress/completion, independent retesting, and OTP-protected final approval.
 - Emergency-stop activation/status, recovery-progress updates, time-limited delegated recovery scopes with OTP-protected grant/revoke, and recent audit-log lookup.
+- Emergency-resume requests with safety confirmation, a separate administrator's approval/rejection, OTP verification, and a 24-hour monitoring window recorded against the incident.
 - Database health check and unit tests for signatures, API routes,
   authorization, storage validation, OTP, and scheduled handlers.
 
