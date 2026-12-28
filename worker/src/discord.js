@@ -128,3 +128,23 @@ export async function editEmergencyReleaseCard(env, channelId, messageId, status
     allowed_mentions:{parse:[]}
   });
 }
+
+
+export async function checkDiscordBotHealth(env) {
+  try {
+    const user=await discordRequest(env,"/users/@me","GET");
+    return Boolean(user?.id);
+  } catch {
+    return false;
+  }
+}
+
+export async function sendAdminLog(env, content) {
+  const channelId=env.ADMIN_LOG_CHANNEL_ID || env.ADMIN_REVIEW_CHANNEL_ID;
+  if(typeof channelId!=="string"||!/^\d{5,25}$/.test(channelId)) return false;
+  await discordRequest(env,`/channels/${channelId}/messages`,"POST",{
+    content:String(content||"").slice(0,1900),
+    allowed_mentions:{parse:[]}
+  });
+  return true;
+}
