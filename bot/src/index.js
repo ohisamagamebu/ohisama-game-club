@@ -74,7 +74,12 @@ async function activateEmergencyStop(actorId,reason){
       await db.query('COMMIT');
       return false;
     }
-    const state={enabled:true,reason,actorId,stoppedAt:new Date().toISOString()};
+    const stoppedAt=new Date().toISOString();
+    const incident=await db.query(
+      "INSERT INTO incidents(severity,status,summary,impact,stopped_at,created_by_discord_id,details) VALUES('high','open',$1,$2,$3,$4,$5::jsonb) RETURNING id",
+      [String(reason).slice(0,200),'緊急停止によりブログ投稿・編集・承認・公開などの書き込み操作を停止。公開サイトの閲覧APIは継続。',stoppedAt,actorId,JSON.stringify({source:'emergency-stop',reason})]
+    );
+    const state={enabled:true,reason,actorId,stoppedAt,incidentId:incident.rows[0].id};
     await db.query("UPDATE system_settings SET value=$1::jsonb,updated_by_discord_id=$2,updated_at=NOW() WHERE key='emergency_stop'",[JSON.stringify(state),actorId]);
     await db.query(
       "INSERT INTO audit_logs (actor_discord_id,action,target_type,target_id,before_state,after_state,success,detail) VALUES ($1,'system.emergency_stop','system','emergency_stop',$2::jsonb,$3::jsonb,true,$4)",
