@@ -117,3 +117,18 @@
  .blog-post-grid .blog-archive-photo img{border-radius:12px}
  .blog-post-grid .blog-archive-copy{padding:4px 2px}
 }
+
+
+/* BLOG archive new-post cards: four items across on desktop. */
+.blog-post-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:24px}
+.blog-post-grid .blog-archive-card{display:block;min-width:0}
+.blog-post-grid .blog-archive-photo{width:100%;aspect-ratio:3/4;margin-bottom:18px}
+.blog-post-grid .blog-archive-copy{padding:0 4px}
+@media(max-width:900px){
+ .blog-post-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:24px 18px}
+}
+@media(max-width:640px){
+ .blog-post-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:22px 14px}
+ .blog-post-grid .blog-archive-photo{width:100%;aspect-ratio:3/4;margin-bottom:16px}
+ .blog-post-grid .blog-archive-copy{padding:0 2px}
+}
