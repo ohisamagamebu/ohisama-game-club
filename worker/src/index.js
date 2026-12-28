@@ -5,7 +5,8 @@ import {
   listPublicMembers,
   recordPublicBlogView,
   listMyDrafts,
-  listPublicBlogStats
+  listPublicBlogStats,
+  saveBlogDraft
 } from "./database.js";
 
 const MAX_CLOCK_SKEW_SECONDS = 5 * 60;
@@ -116,6 +117,57 @@ async function handleDiscordInteraction(request, env, ctx) {
   }
 
   if (interaction.type === 1) return json({ type: 1 });
+
+  if (interaction.type === 2 && interaction.data?.name === "blog-draft") {
+    const user = interaction.member?.user || interaction.user;
+    if (!user?.id) {
+      return json({ type: 4, data: { content: "Discordユーザー情報を確認できませんでした。", flags: 64 } });
+    }
+    if (!ctx?.waitUntil || !interaction.application_id || !interaction.token) {
+      return json({ type: 4, data: { content: "この操作を安全に処理できる実行環境がありません。", flags: 64 } });
+    }
+    const options = Array.isArray(interaction.data.options) ? interaction.data.options : [];
+    const getString = name => options.find(option => option.name === name)?.value ?? "";
+    const attachmentMap = interaction.data.resolved?.attachments || {};
+    const attachments = Array.from({ length: 10 }, (_, index) => {
+      const id = options.find(option => option.name === "photo" + (index + 1))?.value;
+      return id ? attachmentMap[id] : null;
+    }).filter(Boolean).map(file => ({
+      url: file.url,
+      content_type: file.content_type,
+      size: file.size
+    }));
+    const body = ["body1", "body2", "body3"].map(getString).filter(Boolean).join("\\n\\n");
+    const title = getString("title");
+    const authorName = interaction.member?.nick || user.global_name || user.username || "Discordメンバー";
+    const task = (async () => {
+      let content;
+      try {
+        const draft = await saveBlogDraft(env, { actorId: user.id, authorName, title, body, attachments });
+        content = "📝 下書きを保存しました！\\nタイトル：" + draft.title +
+          "\\n写真：" + draft.imageCount + "枚\\n下書きID：" + draft.id +
+          "\\n承認申請するときは /blog-submit-draft を使ってね。";
+      } catch (error) {
+        const message = String(error?.message || "");
+        if (/^(タイトル|本文|写真|画像URL|Discordの画像URL|緊急停止|現在システム)/.test(message)) {
+          content = message;
+        } else if (message === "CLOUDINARY_NOT_CONFIGURED") {
+          content = "画像保存サービスの設定がまだ完了していません。画像なしの下書きは保存できます。";
+        } else {
+          content = "下書きを保存できませんでした。データベースまたは画像保存サービスの設定を確認してください。";
+        }
+      }
+      const url = `https://discord.com/api/v10/webhooks/${encodeURIComponent(interaction.application_id)}/${encodeURIComponent(interaction.token)}/messages/@original`;
+      const discordFetch = typeof env.DISCORD_API_FETCH === "function" ? env.DISCORD_API_FETCH : fetch;
+      await discordFetch(url, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ content, allowed_mentions: { parse: [] } })
+      }).catch(() => {});
+    })();
+    ctx.waitUntil(task);
+    return json({ type: 5, data: { flags: 64 } });
+  }
 
   if (interaction.type === 2 && interaction.data?.name === "blog-stats") {
     if (!isAdministratorInteraction(interaction, env)) {
