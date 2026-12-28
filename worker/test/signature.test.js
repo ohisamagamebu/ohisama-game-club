@@ -304,3 +304,53 @@ test("blog-draft-image-remove defers and validates the requested photo slot", as
   const completed = JSON.parse(webhookRequest.options.body);
   assert.match(completed.content, /写真番号は0〜9/);
 });
+
+
+test("blog approval button rejects non-admin members", async () => {
+  const pair = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
+  const publicKey = hex(await crypto.subtle.exportKey("raw", pair.publicKey));
+  const request = await signedRequest({
+    type: 3,
+    data: { custom_id: "blog:approve:00000000-0000-4000-8000-000000000001" },
+    member: { user: { id: "123456789012345678" }, permissions: "0", roles: [] }
+  }, pair);
+  const response = await worker.fetch(request, { DISCORD_PUBLIC_KEY: publicKey });
+  assert.equal(response.status, 200);
+  const payload = await response.json();
+  assert.equal(payload.type, 4);
+  assert.equal(payload.data.content, "管理者専用機能です。");
+});
+
+test("blog rejection button opens a required reason modal for admins", async () => {
+  const pair = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
+  const publicKey = hex(await crypto.subtle.exportKey("raw", pair.publicKey));
+  const request = await signedRequest({
+    type: 3,
+    data: { custom_id: "blog:reject:00000000-0000-4000-8000-000000000001" },
+    member: { user: { id: "123456789012345678" }, permissions: "8", roles: [] },
+    channel_id: "123456789012345678",
+    message: { id: "123456789012345679" }
+  }, pair);
+  const response = await worker.fetch(request, { DISCORD_PUBLIC_KEY: publicKey });
+  assert.equal(response.status, 200);
+  const payload = await response.json();
+  assert.equal(payload.type, 9);
+  assert.equal(payload.data.title, "記事の却下");
+  assert.equal(payload.data.components[0].components[0].custom_id, "reason");
+});
+
+test("OTP verification button opens a six-digit code modal for admins", async () => {
+  const pair = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
+  const publicKey = hex(await crypto.subtle.exportKey("raw", pair.publicKey));
+  const request = await signedRequest({
+    type: 3,
+    data: { custom_id: "otp:verify:00000000-0000-4000-8000-000000000001" },
+    member: { user: { id: "123456789012345678" }, permissions: "8", roles: [] }
+  }, pair);
+  const response = await worker.fetch(request, { DISCORD_PUBLIC_KEY: publicKey });
+  assert.equal(response.status, 200);
+  const payload = await response.json();
+  assert.equal(payload.type, 9);
+  assert.equal(payload.data.title, "本人確認");
+  assert.equal(payload.data.components[0].components[0].max_length, 6);
+});
