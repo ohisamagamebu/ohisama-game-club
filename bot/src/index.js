@@ -634,6 +634,23 @@ client.on(Events.InteractionCreate,async i=>{
       if(!isAdmin(i))return i.reply({content:'管理者専用機能です。',ephemeral:true});
       await audit({actorId:i.user.id,action:'panel.open',targetType:'admin_panel'});return panelReply(i);
     }
+    if(i.isChatInputCommand()&&i.commandName==='blog-stats'){
+      if(!isAdmin(i))return i.reply({content:'閲覧数ランキングは管理者専用です。',ephemeral:true});
+      await i.deferReply({ephemeral:true});
+      const rows=await listPublishedBlogStats(i.options.getInteger('limit')||10);
+      if(!rows.length)return i.editReply('公開中のブログ記事はありません。');
+      const lines=rows.map((post,index)=>{
+        const date=post.publishedAt?new Date(post.publishedAt).toLocaleDateString('ja-JP',{timeZone:'Asia/Tokyo'}):'日付未設定';
+        return '**'+(index+1)+'. '+post.title+'**\n投稿者：'+post.author+' / 公開日：'+date+'\n閲覧数：'+Number(post.viewCount||0).toLocaleString('ja-JP')+'回\n記事ID：'+post.id;
+      });
+      const chunks=[];
+      let current='**公開ブログ閲覧数ランキング**\n';
+      for(const line of lines){if((current+'\n\n'+line).length>1800){chunks.push(current);current=line;}else current+='\n\n'+line;}
+      if(current)chunks.push(current);
+      await i.editReply({content:chunks[0],allowedMentions:{parse:[]}});
+      for(const extra of chunks.slice(1))await i.followUp({content:extra,ephemeral:true,allowedMentions:{parse:[]}});
+      return;
+    }
     if(i.isChatInputCommand()&&i.commandName==='blog-unpublish'){
       if(!isAdmin(i))return i.reply({content:'管理者専用機能です。',ephemeral:true});
       await i.deferReply({ephemeral:true});
