@@ -43,33 +43,39 @@
     fetch(url('data/blog-config.json'), { cache: 'no-store' }).then(r => r.json()).catch(() => ({ apiBaseUrl: '' }))
   ]).then(async ([news, members, staticBlogs, blogConfig]) => {
     let blogs = staticBlogs;
+    let blogApiHasMore = false;
+    let blogApiLoading = false;
     const blogApiBase = String(blogConfig.apiBaseUrl || '').replace(/\/+$/, '');
+    const mapBlogApiPost = post => {
+      const published = new Date(post.publishedAt);
+      return {
+        id: post.id,
+        title: post.title,
+        summary: post.summary || '',
+        author: post.author || 'おひさまゲーム部',
+        authorId: post.authorId || '',
+        official: post.official === true,
+        date: Number.isNaN(published.getTime()) ? '' : published.toISOString().slice(0, 10),
+        time: Number.isNaN(published.getTime()) ? '' : published.toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Tokyo' }),
+        images: Array.isArray(post.images) ? post.images : [],
+        image: post.images?.[0]?.url || '',
+        visual: post.official ? '☀️' : '🎮',
+        authorIcon: post.official ? '☀️' : '🎮',
+        body: []
+      };
+    };
     if (blogApiBase) {
       try {
-        const response = await fetch(blogApiBase + '/api/blogs?limit=50', { cache: 'no-store' });
+        const response = await fetch(blogApiBase + '/api/blogs?limit=50&offset=0', { cache: 'no-store' });
         if (!response.ok) throw new Error('Blog API returned ' + response.status);
         const payload = await response.json();
-        blogs = (payload.items || []).map(post => {
-          const published = new Date(post.publishedAt);
-          return {
-            id: post.id,
-            title: post.title,
-            summary: post.summary || '',
-            author: post.author || 'おひさまゲーム部',
-            authorId: post.authorId || '',
-            official: post.official === true,
-            date: Number.isNaN(published.getTime()) ? '' : published.toISOString().slice(0, 10),
-            time: Number.isNaN(published.getTime()) ? '' : published.toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Tokyo' }),
-            images: Array.isArray(post.images) ? post.images : [],
-            image: post.images?.[0]?.url || '',
-            visual: post.official ? '☀️' : '🎮',
-            authorIcon: post.official ? '☀️' : '🎮',
-            body: []
-          };
-        });
+        const items = Array.isArray(payload.items) ? payload.items : [];
+        blogs = items.map(mapBlogApiPost);
+        blogApiHasMore = items.length === 50;
       } catch (error) {
         console.warn('[blog] API unavailable; using static archive.', error);
         blogs = staticBlogs;
+        blogApiHasMore = false;
       }
     }
     news.sort((a,b) => b.date.localeCompare(a.date));
@@ -144,6 +150,7 @@
     let blogArchivePage = 1;
     let selectedBlogArchive = 'all';
     let blogSearchQuery = '';
+    let currentArchiveFilteredCount = 0;
     const blogSearchInput = document.getElementById('blog-search');
     const blogResultCount = document.getElementById('blog-result-count');
     const renderBlogArchive = (selected, resetPage = true) => {
@@ -159,6 +166,7 @@
         const query=blogSearchQuery.toLocaleLowerCase('ja');
         filtered=filtered.filter(b=>[b.title,b.summary,b.author].some(value=>String(value||'').toLocaleLowerCase('ja').includes(query)));
       }
+      currentArchiveFilteredCount=filtered.length;
       if(blogResultCount) blogResultCount.textContent=blogSearchQuery ? `検索結果：${filtered.length}件` : `全${filtered.length}件`;
       if(latestBlog) {
         const latest=filtered[0];
@@ -168,8 +176,8 @@
       const loadMore=document.getElementById('blog-load-more');
       if(loadMore){
         const remaining=Math.max(0,filtered.length-blogArchivePage*10);
-        loadMore.hidden=remaining===0;
-        loadMore.textContent=remaining ? `もっと見る（残り${remaining}件）` : 'すべて表示しました';
+        loadMore.hidden=remaining===0 && !blogApiHasMore;
+        loadMore.textContent=remaining ? `もっと見る（残り${remaining}件）` : blogApiHasMore ? 'さらに記事を読み込む' : 'すべて表示しました';
       }
     };
     if(memberFilter) {
@@ -181,7 +189,29 @@
       renderBlogArchive(selectedBlogArchive);
     });
     renderBlogArchive('all');
-    document.getElementById('blog-load-more')?.addEventListener('click',()=>{blogArchivePage+=1;renderBlogArchive(selectedBlogArchive,false);});
+    document.getElementById('blog-load-more')?.addEventListener('click',async()=>{
+      const button=document.getElementById('blog-load-more');
+      if(blogApiLoading)return;
+      if(blogApiBase && blogApiHasMore && blogArchivePage*10>=currentArchiveFilteredCount){
+        blogApiLoading=true;
+        if(button){button.disabled=true;button.textContent='読み込み中…';}
+        try{
+          const response=await fetch(blogApiBase+'/api/blogs?limit=50&offset='+blogs.length,{cache:'no-store'});
+          if(!response.ok)throw new Error('Blog API returned '+response.status);
+          const payload=await response.json();
+          const items=Array.isArray(payload.items)?payload.items:[];
+          blogs.push(...items.map(mapBlogApiPost));
+          blogApiHasMore=items.length===50;
+        }catch(error){
+          console.warn('[blog] Failed to load next archive page.',error);
+          if(button){button.disabled=false;button.textContent='読み込みに失敗しました。再試行';}
+          return;
+        }finally{blogApiLoading=false;}
+        if(button)button.disabled=false;
+      }
+      blogArchivePage+=1;
+      renderBlogArchive(selectedBlogArchive,false);
+    });
     if(memberList) memberList.innerHTML='<button class="blog-member-chip active" type="button" data-member="all"><span>☀️</span>すべて</button><button class="blog-member-chip" type="button" data-member="official"><span>📣</span>公式</button>'+members.map(m=>`<button class="blog-member-chip" type="button" data-member="${esc(m.id)}"><span>${esc(m.icon || '☀️')}</span>${esc(m.name)}</button>`).join('');
     memberList?.addEventListener('click',e=>{const b=e.target.closest('[data-member]');if(!b)return;const value=b.dataset.member;if(memberFilter)memberFilter.value=value;memberList.querySelectorAll('.blog-member-chip').forEach(x=>x.classList.toggle('active',x===b));renderBlogArchive(value);document.querySelector('.blog-latest-section')?.scrollIntoView({behavior:'smooth',block:'start'});});
     if(page==='blog-detail'){
