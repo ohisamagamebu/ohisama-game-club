@@ -1739,3 +1739,117 @@ export async function setWebsiteMemberActiveWorker(env, input) {
     return rows[0];
   });
 }
+
+async function enqueueBlogReviewNotification(tx, postId) {
+  await tx.sql`
+    INSERT INTO blog_review_notification_outbox(post_id,status,attempts,next_attempt_at)
+    VALUES (${postId}::uuid,'pending',0,NOW())
+    ON CONFLICT(post_id) DO UPDATE SET
+      status='pending',attempts=0,next_attempt_at=NOW(),lease_until=NULL,
+      sent_at=NULL,last_error=NULL,updated_at=NOW()
+  `;
+}
+
+export async function unpublishPostWorker(env, input) {
+  const actorId=String(input?.actorId||""), postId=String(input?.postId||"");
+  const reason=String(input?.reason||"").trim();
+  assertValidDraftIdentity(actorId,postId);
+  if(!reason||reason.length>1000) throw new Error("非公開理由を1〜1,000文字で入力してください。");
+  const db=database(env);
+  return db.transaction(async tx=>{
+    await assertWorkerWritesEnabled(tx,"ブログ非公開");
+    const found=await tx.sql`SELECT id,title,status,scheduled_at FROM blog_posts WHERE id=${postId}::uuid FOR UPDATE`.collect();
+    const before=found[0];
+    if(!before) throw new Error("指定された記事が見つかりません。");
+    if(!["published","scheduled"].includes(before.status)) throw new Error("非公開にできるのは公開中または予約中の記事です。");
+    await tx.sql.exec`
+      UPDATE scheduled_jobs SET status='cancelled',updated_at=NOW()
+      WHERE job_type='publish_blog' AND target_id=${postId} AND status='pending'
+    `;
+    const rows=await tx.sql`
+      UPDATE blog_posts SET status='hidden',scheduled_at=NULL,updated_at=NOW()
+      WHERE id=${postId}::uuid RETURNING id,title,status
+    `.collect();
+    await tx.sql.exec`
+      INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,before_state,after_state,success)
+      VALUES (${actorId},'blog.unpublish','blog_post',${postId},
+        ${JSON.stringify({status:before.status,scheduledAt:before.scheduled_at})}::jsonb,
+        ${JSON.stringify({status:"hidden",reason})}::jsonb,true)
+    `;
+    return rows[0];
+  });
+}
+
+export async function requestRepublishPostWorker(env, input) {
+  const actorId=String(input?.actorId||""), postId=String(input?.postId||"");
+  assertValidDraftIdentity(actorId,postId);
+  const db=database(env);
+  return db.transaction(async tx=>{
+    await assertWorkerWritesEnabled(tx,"ブログ再公開申請");
+    const found=await tx.sql`SELECT * FROM blog_posts WHERE id=${postId}::uuid FOR UPDATE`.collect();
+    const before=found[0];
+    if(!before) throw new Error("指定された記事が見つかりません。");
+    if(before.status!=="hidden") throw new Error("再公開申請できるのは非公開の記事だけです。");
+    const beforeState={title:before.title,body:before.body_markdown,status:before.status,publishedAt:before.published_at};
+    const afterState={title:before.title,body:before.body_markdown,status:"pending",requiresApproval:true};
+    await tx.sql.exec`
+      INSERT INTO blog_post_versions(post_id,editor_discord_id,reason,before_state,after_state)
+      VALUES (${postId}::uuid,${actorId},'非公開記事の再公開申請。別管理者の承認が必要',
+        ${JSON.stringify(beforeState)}::jsonb,${JSON.stringify(afterState)}::jsonb)
+    `;
+    const rows=await tx.sql`
+      UPDATE blog_posts SET status='pending',published_at=NULL,scheduled_at=NULL,
+        approved_by_discord_id=NULL,rejection_reason=NULL,updated_at=NOW()
+      WHERE id=${postId}::uuid
+      RETURNING id,title,author_discord_id AS "authorId",status
+    `.collect();
+    await enqueueBlogReviewNotification(tx,postId);
+    await tx.sql.exec`
+      INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,before_state,after_state,success)
+      VALUES (${actorId},'blog.republish_request','blog_post',${postId},
+        '{"status":"hidden"}'::jsonb,'{"status":"pending","requiresApproval":true}'::jsonb,true)
+    `;
+    const images=await tx.sql`SELECT COUNT(*)::int AS count FROM blog_images WHERE post_id=${postId}::uuid`.collect();
+    return {...rows[0],imageCount:images[0]?.count||0};
+  });
+}
+
+export async function editPostForReapprovalWorker(env, input) {
+  const actorId=String(input?.actorId||""), postId=String(input?.postId||"");
+  const title=String(input?.title||"").trim(), body=String(input?.body||"").trim();
+  assertValidDraftIdentity(actorId,postId);
+  if(!title||title.length>100) throw new Error("タイトルは1〜100文字で入力してください。");
+  if(!body||body.length>10000) throw new Error("本文は1〜10,000文字で入力してください。");
+  const db=database(env);
+  return db.transaction(async tx=>{
+    await assertWorkerWritesEnabled(tx,"ブログ編集");
+    const found=await tx.sql`SELECT * FROM blog_posts WHERE id=${postId}::uuid FOR UPDATE`.collect();
+    const before=found[0];
+    if(!before) throw new Error("指定された記事が見つかりません。");
+    if(!["published","rejected","hidden"].includes(before.status)) {
+      throw new Error("編集できるのは公開済み・却下済み・非公開の記事です。承認待ち記事は処理完了後に編集してください。");
+    }
+    const beforeState={title:before.title,body:before.body_markdown,status:before.status,publishedAt:before.published_at,approvedBy:before.approved_by_discord_id};
+    const afterState={title,body,status:"pending",publishedAt:null,approvedBy:null};
+    await tx.sql.exec`
+      INSERT INTO blog_post_versions(post_id,editor_discord_id,reason,before_state,after_state)
+      VALUES (${postId}::uuid,${actorId},'管理者編集。公開前に再承認が必要',
+        ${JSON.stringify(beforeState)}::jsonb,${JSON.stringify(afterState)}::jsonb)
+    `;
+    const rows=await tx.sql`
+      UPDATE blog_posts SET title=${title},body_markdown=${body},status='pending',
+        published_at=NULL,approved_by_discord_id=NULL,rejection_reason=NULL,updated_at=NOW()
+      WHERE id=${postId}::uuid
+      RETURNING id,title,author_discord_id AS "authorId",status
+    `.collect();
+    await enqueueBlogReviewNotification(tx,postId);
+    await tx.sql.exec`
+      INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,before_state,after_state,success)
+      VALUES (${actorId},'blog.edit_resubmit','blog_post',${postId},
+        ${JSON.stringify({title:before.title,status:before.status})}::jsonb,
+        ${JSON.stringify({title,status:"pending",requiresApproval:true})}::jsonb,true)
+    `;
+    const images=await tx.sql`SELECT COUNT(*)::int AS count FROM blog_images WHERE post_id=${postId}::uuid`.collect();
+    return {...rows[0],imageCount:images[0]?.count||0};
+  });
+}
