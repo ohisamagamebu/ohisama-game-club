@@ -3,7 +3,8 @@ import {
   getPublicBlog,
   listPublicBlogs,
   listPublicMembers,
-  recordPublicBlogView
+  recordPublicBlogView,
+  listMyDrafts
 } from "./database.js";
 
 const MAX_CLOCK_SKEW_SECONDS = 5 * 60;
@@ -102,10 +103,28 @@ async function handleDiscordInteraction(request, env) {
 
   if (interaction.type === 1) return json({ type: 1 });
 
+  if (interaction.type === 2 && interaction.data?.name === "blog-my-drafts") {
+    const userId = interaction.member?.user?.id || interaction.user?.id;
+    if (!userId) {
+      return json({ type: 4, data: { content: "Discordユーザー情報を確認できませんでした。", flags: 64 } });
+    }
+    try {
+      const drafts = await listMyDrafts(env, userId, 20, 0);
+      const lines = drafts.map((draft, index) => {
+        const updated = new Date(draft.updatedAt).toLocaleString("ja-JP", { timeZone: "Asia/Tokyo" });
+        return `${index + 1}. ${draft.title}\\nID: ${draft.id} / 写真: ${draft.imageCount}枚 / 更新: ${updated}`;
+      });
+      const content = "📝 あなたの下書き（最新20件）\\n\\n" + (lines.join("\\n\\n") || "下書きはありません。");
+      return json({ type: 4, data: { content, flags: 64 } });
+    } catch {
+      return json({ type: 4, data: { content: "下書き一覧を取得できませんでした。データベース設定を確認してください。", flags: 64 } });
+    }
+  }
+
   return json({
     type: 4,
     data: {
-      content: "現在システム移行中です。操作はまだ受け付けていません。",
+      content: "このコマンドはWorkers版への移行がまだ完了していません。既存Bot側の機能は変更されていません。",
       flags: 64
     }
   });
