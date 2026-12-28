@@ -4,7 +4,7 @@ import {ActionRowBuilder,ButtonBuilder,ButtonStyle,Client,EmbedBuilder,Events,Ga
 import {config} from './config.js';
 import {pool,query,healthCheck} from './db.js';
 import {audit} from './services/audit.js';
-import {addDraftImage,approvePost,editPostForReapproval,listMyDrafts,publishDueScheduledPosts,rejectPost,removeDraftImage,replaceDraftImage,saveDraft,submitDraftForApproval,submitPost,updateDraft} from './services/blog.js';
+import {addDraftImage,approvePost,editPostForReapproval,listMyDrafts,publishDueScheduledPosts,requestRepublishPost,rejectPost,removeDraftImage,replaceDraftImage,saveDraft,submitDraftForApproval,submitPost,unpublishPost,updateDraft} from './services/blog.js';
 import {issueOtpChallenge,invalidateOtpChallenge,verifyOtpChallenge} from './services/otp.js';
 import {grantRecoveryProxy,hasProxyPermission,listProxyDelegations,revokeProxyDelegation} from './services/delegations.js';
 import {approveRecoveryTask,assignRecoveryTask,completeRecoveryTask,createIncident,createRecoveryTask,getRecoveryReport,listIncidents,listRecoveryTasks,processRecoveryTaskDeadlines,testRecoveryTask,updateIncident,updateRecoveryTask} from './services/recovery.js';
@@ -584,6 +584,28 @@ client.on(Events.InteractionCreate,async i=>{
     if(i.isChatInputCommand()&&i.commandName==='panel'){
       if(!isAdmin(i))return i.reply({content:'管理者専用機能です。',ephemeral:true});
       await audit({actorId:i.user.id,action:'panel.open',targetType:'admin_panel'});return panelReply(i);
+    }
+    if(i.isChatInputCommand()&&i.commandName==='blog-unpublish'){
+      if(!isAdmin(i))return i.reply({content:'管理者専用機能です。',ephemeral:true});
+      await i.deferReply({ephemeral:true});
+      const postId=i.options.getString('post-id',true).trim();
+      const reason=i.options.getString('reason',true).trim();
+      const post=await unpublishPost({postId,actorId:i.user.id,reason});
+      const author=await client.users.fetch(post.author_discord_id).catch(()=>null);
+      await author?.send('ブログ「'+post.title+'」は管理者により非公開になりました。理由：'+reason).catch(()=>{});
+      await adminLog('BLOG UNPUBLISHED: '+post.id+' by '+i.user.id+' / '+reason);
+      return i.editReply('記事を非公開にしました。再公開する場合は /blog-republish から別管理者の承認を申請できます。');
+    }
+    if(i.isChatInputCommand()&&i.commandName==='blog-republish'){
+      if(!isAdmin(i))return i.reply({content:'管理者専用機能です。',ephemeral:true});
+      await i.deferReply({ephemeral:true});
+      const postId=i.options.getString('post-id',true).trim();
+      const post=await requestRepublishPost({postId,actorId:i.user.id});
+      await sendReview(i,post);
+      const author=await client.users.fetch(post.author_discord_id).catch(()=>null);
+      await author?.send('ブログ「'+post.title+'」の再公開申請が行われました。別の管理者による再承認後に公開されます。').catch(()=>{});
+      await adminLog('BLOG REPUBLISH REQUESTED: '+post.id+' by '+i.user.id);
+      return i.editReply('再公開の承認申請を送信しました。申請者本人は承認できず、別の管理者の承認後に公開されます。');
     }
     if(i.isChatInputCommand()&&i.commandName==='blog-edit'){
       if(!isAdmin(i))return i.reply({content:'管理者専用機能です。',ephemeral:true});
