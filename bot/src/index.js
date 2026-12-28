@@ -641,9 +641,8 @@ client.once(Events.ClientReady,c=>{
       dailyTimer.unref();
     },firstDelay);
     backupTimer.unref();
-    runDailyBackup().catch(error=>console.error('[initial backup]',error));
   }else{
-    await adminLog('AUTOMATIC DATABASE BACKUPS DISABLED: BACKUP_ENCRYPTION_KEY is not configured');
+    adminLog('AUTOMATIC DATABASE BACKUPS DISABLED: BACKUP_ENCRYPTION_KEY is not configured').catch(error=>console.error('[backup notice]',error));
   }
 });
 client.on(Events.Error,e=>console.error('[discord]',e));
