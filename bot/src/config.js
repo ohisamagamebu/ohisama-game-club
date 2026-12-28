@@ -1,5 +1,5 @@
 import 'dotenv/config';
-const required = ['DISCORD_TOKEN','DISCORD_APPLICATION_ID','DISCORD_GUILD_ID','DATABASE_URL','ADMIN_REVIEW_CHANNEL_ID','ADMIN_LOG_CHANNEL_ID','S3_ENDPOINT','S3_BUCKET','S3_ACCESS_KEY_ID','S3_SECRET_ACCESS_KEY'];
+const required = ['DISCORD_TOKEN','DISCORD_APPLICATION_ID','DISCORD_GUILD_ID','DATABASE_URL','ADMIN_REVIEW_CHANNEL_ID','ADMIN_LOG_CHANNEL_ID','S3_ENDPOINT','S3_BUCKET','S3_ACCESS_KEY_ID','S3_SECRET_ACCESS_KEY','OTP_PEPPER'];
 for (const key of required) if (!process.env[key]) throw new Error('Missing required environment variable: ' + key);
 const csv = value => (value || '').split(',').map(x => x.trim()).filter(Boolean);
 export const config = Object.freeze({
@@ -9,6 +9,7 @@ export const config = Object.freeze({
   databaseUrl:process.env.DATABASE_URL, databaseSsl:process.env.DATABASE_SSL !== 'false', databaseSslRejectUnauthorized:process.env.DATABASE_SSL_REJECT_UNAUTHORIZED !== 'false',
   s3Endpoint:process.env.S3_ENDPOINT, s3Region:process.env.S3_REGION || 'ap-northeast-1', s3Bucket:process.env.S3_BUCKET,
   s3AccessKeyId:process.env.S3_ACCESS_KEY_ID, s3SecretAccessKey:process.env.S3_SECRET_ACCESS_KEY,
+  otpPepper:process.env.OTP_PEPPER,
   s3ForcePathStyle:process.env.S3_FORCE_PATH_STYLE !== 'false', port:Number(process.env.PORT || 3000),
   publicSiteOrigin:process.env.PUBLIC_SITE_ORIGIN || 'https://ohisamagamebu.github.io'
 });
