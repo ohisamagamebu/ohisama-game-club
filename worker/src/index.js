@@ -391,6 +391,67 @@ async function handleDiscordInteraction(request, env, ctx) {
     return json({ type: 5, data: { flags: 64 } });
   }
 
+
+  const recoveryCommands = new Set(["incident-create","incident-update","incident-list","recovery-report","recovery-task-create","recovery-task-assign","recovery-task-list","recovery-task-history","recovery-task-update","recovery-task-complete","recovery-task-test","recovery-task-approve"]);
+  if (interaction.type === 2 && recoveryCommands.has(interaction.data?.name)) {
+    const user = interaction.member?.user || interaction.user;
+    if (!user?.id) return json({type:4,data:{content:"Discordユーザー情報を確認できませんでした。",flags:64}});
+    if (!ctx?.waitUntil || !interaction.application_id || !interaction.token) return json({type:4,data:{content:"この操作を安全に処理できる実行環境がありません。",flags:64}});
+    const command=interaction.data.name;
+    const options=Array.isArray(interaction.data.options)?interaction.data.options:[];
+    const value=name=>options.find(option=>option.name===name)?.value;
+    const userValue=name=>{const id=value(name);return id?(interaction.data.resolved?.users?.[id]?.id||id):null;};
+    const adminCommands=new Set(["incident-create","incident-update","recovery-report","recovery-task-create","recovery-task-assign","recovery-task-approve"]);
+    if(adminCommands.has(command)&&!isAdministratorInteraction(interaction,env)) return json({type:4,data:{content:"管理者専用機能です。",flags:64}});
+    const task=(async()=>{
+      let content;
+      try {
+        if(command==="recovery-task-create"){
+          const row=await createRecoveryTaskWorker(env,{actorId:user.id,title:value("title"),description:value("description"),severity:value("severity"),assigneeId:userValue("assignee"),incidentId:value("incident-id")});
+          content="復旧タスクを作成しました。\nID: "+row.id+"\n"+row.title+"\n重要度: "+row.severity+" / 期限: "+new Date(row.due_at).toLocaleString("ja-JP",{timeZone:"Asia/Tokyo"})+(row.assignees?.[0]?"\n担当者: <@"+row.assignees[0]+">":"");
+        } else if(command==="recovery-task-assign"){
+          const row=await assignRecoveryTaskWorker(env,{taskId:value("task-id"),actorId:user.id,assigneeId:userValue("assignee")});
+          content="担当者を更新しました。\n"+row.title+"\n担当: "+(row.assignees||[]).map(id=>"<@"+id+">").join(", ");
+        } else if(command==="recovery-task-list"){
+          const rows=await listRecoveryTasksWorker(env,value("limit")??10);
+          content="🧰 復旧タスク一覧\n\n"+(rows.map((row,i)=>(i+1)+". "+row.title+" ["+row.status+"]\nID: "+row.id+" / "+row.severity+"\n期限: "+(row.due_at?new Date(row.due_at).toLocaleString("ja-JP",{timeZone:"Asia/Tokyo"}):"未設定")+"\n担当: "+((row.assignees||[]).map(id=>"<@"+id+">").join(", ")||"未割当")).join("\n\n")||"復旧タスクはありません。");
+        } else if(command==="recovery-task-history"){
+          const result=await listRecoveryTaskHistoryWorker(env,value("task-id"),value("limit")??20);
+          content="📜 担当変更履歴: "+result.task.title+"\n\n"+(result.history.map(row=>new Date(row.created_at).toLocaleString("ja-JP",{timeZone:"Asia/Tokyo"})+" / "+row.event_type+"\n前: "+((row.previous_assignees||[]).map(id=>"<@"+id+">").join(", ")||"なし")+"\n後: "+((row.new_assignees||[]).map(id=>"<@"+id+">").join(", ")||"なし")+"\n操作: "+(row.actor_discord_id?"<@"+row.actor_discord_id+">":"システム")).join("\n\n")||"履歴はありません。");
+        } else if(command==="recovery-task-update"){
+          const row=await updateRecoveryTaskWorker(env,{taskId:value("task-id"),actorId:user.id,status:value("status"),progress:value("progress")});
+          content="進捗を更新しました。\n"+row.title+" ["+row.status+"]\n"+(row.progress_note||"進捗メモなし");
+        } else if(command==="recovery-task-complete"){
+          const row=await completeRecoveryTaskWorker(env,{taskId:value("task-id"),actorId:user.id,report:value("report")});
+          content="完了報告を提出しました。第三者による再テスト待ちです。\n"+row.title+" ["+row.status+"]";
+        } else if(command==="recovery-task-test"){
+          const row=await testRecoveryTaskWorker(env,{taskId:value("task-id"),actorId:user.id,passed:value("passed"),resultText:value("result")});
+          content=(value("passed")?"第三者テストに合格しました。最終承認待ちです。\n":"テスト不合格のため作業中に戻しました。\n")+row.title;
+        } else if(command==="recovery-task-approve"){
+          const row=await approveRecoveryTaskWorker(env,{taskId:value("task-id"),actorId:user.id});
+          content="復旧タスクを最終承認し、報告書を作成しました。\n"+row.title+" ["+row.status+"]";
+        } else if(command==="incident-create"){
+          const row=await createIncidentWorker(env,{actorId:user.id,severity:value("severity"),summary:value("summary"),rootCause:value("cause"),impact:value("impact")});
+          content="インシデントを記録しました。\nID: "+row.id+"\n"+row.summary+" ["+row.severity+"]";
+        } else if(command==="incident-update"){
+          const row=await updateIncidentWorker(env,{actorId:user.id,incidentId:value("incident-id"),status:value("status"),rootCause:value("cause"),impact:value("impact"),prevention:value("prevention"),stoppedAt:value("stopped-at")});
+          content="インシデントを更新しました。\n"+row.summary+" ["+row.status+"]\nID: "+row.id+(row.monitoring_until?"\n強化監視期限: "+new Date(row.monitoring_until).toLocaleString("ja-JP",{timeZone:"Asia/Tokyo"}):"");
+        } else if(command==="incident-list"){
+          const rows=await listIncidentsWorker(env,value("limit")??10);
+          content="🚨 インシデント一覧\n\n"+(rows.map((row,i)=>(i+1)+". "+row.summary+" ["+row.status+"] / "+row.severity+"\nID: "+row.id+" / 検知: "+new Date(row.detected_at).toLocaleString("ja-JP",{timeZone:"Asia/Tokyo"})).join("\n\n")||"インシデント記録はありません。");
+        } else if(command==="recovery-report"){
+          const row=await getRecoveryReportWorker(env,value("report-id"));
+          content="📄 復旧報告書\n"+row.task_title+"\n報告書ID: "+row.id+"\n重要度: "+row.severity+" / 承認者: <@"+row.approved_by_discord_id+">\n概要: "+row.summary+"\n作業報告: "+row.completion_report+"\nテスト結果: "+row.test_result+(row.root_cause?"\n根本原因: "+row.root_cause:"")+(row.impact?"\n影響範囲: "+row.impact:"")+(row.prevention?"\n再発防止策: "+row.prevention:"");
+        }
+      } catch(error) {
+        content=String(error?.message||"復旧管理操作に失敗しました。").slice(0,1800);
+      }
+      await editOriginalInteraction(env,interaction,content||"操作を完了できませんでした。");
+    })();
+    ctx.waitUntil(task);
+    return json({type:5,data:{flags:64}});
+  }
+
   if (interaction.type === 2 && interaction.data?.name === "blog-stats") {
     if (!isAdministratorInteraction(interaction, env)) {
       return json({ type: 4, data: { content: "管理者専用機能です。", flags: 64 } });
