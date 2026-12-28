@@ -1870,14 +1870,16 @@ export async function processApprovalDeadlinesWorker(env) {
       RETURNING a.id,a.target_type,a.target_id,a.requested_by_discord_id
     `.collect();
     const reminders=await tx.sql`
-      UPDATE approval_requests SET reminded_at=NOW()
-      WHERE id IN (
+      WITH due AS (
         SELECT id FROM approval_requests
         WHERE status='pending' AND reminded_at IS NULL
           AND expires_at>NOW() AND expires_at<=NOW()+INTERVAL '1 hour'
-        ORDER BY expires_at LIMIT 50 FOR UPDATE SKIP LOCKED
+        ORDER BY expires_at LIMIT 50
+        FOR UPDATE SKIP LOCKED
       )
-      RETURNING id,target_type,target_id,requested_by_discord_id,expires_at
+      UPDATE approval_requests a SET reminded_at=NOW()
+      FROM due WHERE a.id=due.id
+      RETURNING a.id,a.target_type,a.target_id,a.requested_by_discord_id,a.expires_at
     `.collect();
     for(const request of expired){
       await tx.sql.exec`
