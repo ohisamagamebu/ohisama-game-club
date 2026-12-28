@@ -7,6 +7,7 @@ import {audit} from './services/audit.js';
 import {addDraftImage,approvePost,editPostForReapproval,listMyDrafts,publishDueScheduledPosts,rejectPost,removeDraftImage,replaceDraftImage,saveDraft,submitDraftForApproval,submitPost,updateDraft} from './services/blog.js';
 import {issueOtpChallenge,invalidateOtpChallenge,verifyOtpChallenge} from './services/otp.js';
 import {grantRecoveryProxy,hasProxyPermission,listProxyDelegations,revokeProxyDelegation} from './services/delegations.js';
+import {approveRecoveryTask,completeRecoveryTask,createRecoveryTask,listRecoveryTasks,testRecoveryTask,updateRecoveryTask} from './services/recovery.js';
 import {createAutomaticBackup,createManualBackup,expireOldBackups,listBackups,previewBackupRestore,verifyBackup} from './services/backups.js';
 
 const client=new Client({intents:[GatewayIntentBits.Guilds,GatewayIntentBits.GuildMembers]});
@@ -336,9 +337,9 @@ client.on(Events.InteractionCreate,async i=>{
       await i.deferReply({ephemeral:true});
       const target=i.options.getUser('member',true),hours=i.options.getInteger('hours',true);
       if(target.bot)return i.editReply('Botアカウントには代理権限を付与できません。');
-      const delegation=await grantRecoveryProxy({userId:target.id,grantedBy:i.user.id,hours});
+      const scope=i.options.getString('scope',true);\n      const delegation=await grantRecoveryProxy({userId:target.id,grantedBy:i.user.id,hours,scope});
       await adminLog('PROXY RECOVERY GRANTED: '+delegation.id+' to '+target.id+' by '+i.user.id);
-      return i.editReply('代理権限を付与しました。\n対象：'+target.tag+'\n権限：復旧進捗の更新のみ\n期限：'+new Date(delegation.valid_until).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})+'\nID：'+delegation.id+'\n※緊急停止・解除・承認・投稿管理はできません。');
+      return i.editReply('代理権限を付与しました。\n対象：'+target.tag+'\n権限：'+delegation.permissions.join('・')+'\n期限：'+new Date(delegation.valid_until).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})+'\nID：'+delegation.id+'\n※緊急停止・解除・最終承認・投稿管理はできません。');
     }
     if(i.isChatInputCommand()&&i.commandName==='proxy-admin-list'){
       if(!isAdmin(i))return i.reply({content:'サーバー管理者・ブログ管理者専用機能です。',ephemeral:true});
@@ -370,6 +371,48 @@ client.on(Events.InteractionCreate,async i=>{
       await adminLog('🚨 EMERGENCY STOP by '+i.user.id+'\nReason: '+reason);
       return i.editReply('🚨 緊急停止を有効にしました。ブログ投稿・承認・却下は停止し、公開サイトの閲覧APIは継続します。解除は別管理者の承認フローを通すまで実行できません。');
     }
+
+    if(i.isChatInputCommand()&&i.commandName==='recovery-task-create'){
+      if(!isAdmin(i))return i.reply({content:'管理者専用機能です。',ephemeral:true});
+      await i.deferReply({ephemeral:true});
+      const task=await createRecoveryTask({title:i.options.getString('title',true),description:i.options.getString('description')||'',severity:i.options.getString('severity',true),assigneeId:i.options.getUser('assignee')?.id,actorId:i.user.id});
+      await adminLog('RECOVERY TASK CREATED: '+task.id+' by '+i.user.id);
+      return i.editReply('復旧タスクを作成しました。\nID：'+task.id+'\n期限：'+new Date(task.due_at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})+'\n担当：'+(i.options.getUser('assignee')?.tag||'未割当'));
+    }
+    if(i.isChatInputCommand()&&i.commandName==='recovery-task-list'){
+      if(!isAdmin(i)&&!await hasProxyPermission(i.user.id,'recovery:tasks'))return i.reply({content:'復旧タスク閲覧権限が必要です。',ephemeral:true});
+      const rows=await listRecoveryTasks(i.options.getInteger('limit')||10);
+      const body=rows.length?rows.map(t=>'**'+t.title+'**\nID：'+t.id+'\n状態：'+t.status+' / '+t.severity+'\n期限：'+(t.due_at?new Date(t.due_at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'}):'未設定')+'\n担当：'+(Array.isArray(t.assignees)&&t.assignees.length?t.assignees.join(', '):'未割当')).join('\n\n'):'復旧タスクはありません。';
+      return i.reply({content:body.slice(0,1900),ephemeral:true});
+    }
+    if(i.isChatInputCommand()&&i.commandName==='recovery-task-update'){
+      if(!isAdmin(i)&&!await hasProxyPermission(i.user.id,'recovery:tasks'))return i.reply({content:'復旧タスク更新の代理権限が必要です。',ephemeral:true});
+      await i.deferReply({ephemeral:true});
+      const task=await updateRecoveryTask({taskId:i.options.getString('task-id',true),actorId:i.user.id,status:i.options.getString('status',true),progress:i.options.getString('progress')||''});
+      return i.editReply('タスクの進捗を更新しました。ID：'+task.id);
+    }
+    if(i.isChatInputCommand()&&i.commandName==='recovery-task-complete'){
+      if(!isAdmin(i)&&!await hasProxyPermission(i.user.id,'recovery:tasks'))return i.reply({content:'復旧タスク更新の代理権限が必要です。',ephemeral:true});
+      await i.deferReply({ephemeral:true});
+      const task=await completeRecoveryTask({taskId:i.options.getString('task-id',true),actorId:i.user.id,report:i.options.getString('report',true)});
+      await adminLog('RECOVERY TASK COMPLETION SUBMITTED: '+task.id+' by '+i.user.id);
+      return i.editReply('完了報告を受け付けました。別の担当者によるテスト待ちです。ID：'+task.id);
+    }
+    if(i.isChatInputCommand()&&i.commandName==='recovery-task-test'){
+      if(!isAdmin(i)&&!await hasProxyPermission(i.user.id,'recovery:tasks'))return i.reply({content:'復旧タスクテストの権限が必要です。',ephemeral:true});
+      await i.deferReply({ephemeral:true});
+      const task=await testRecoveryTask({taskId:i.options.getString('task-id',true),actorId:i.user.id,passed:i.options.getBoolean('passed',true),resultText:i.options.getString('result',true)});
+      await adminLog('RECOVERY TASK TEST '+task.status.toUpperCase()+': '+task.id+' by '+i.user.id);
+      return i.editReply(task.status==='verified'?'第三者テストに合格しました。管理者の最終承認待ちです。':'テスト結果を記録しました。不合格のため作業中へ戻しました。');
+    }
+    if(i.isChatInputCommand()&&i.commandName==='recovery-task-approve'){
+      if(!isAdmin(i))return i.reply({content:'最終承認は管理者専用です。',ephemeral:true});
+      await i.deferReply({ephemeral:true});
+      const task=await approveRecoveryTask({taskId:i.options.getString('task-id',true),actorId:i.user.id});
+      await adminLog('RECOVERY TASK FINALLY APPROVED / REPORT CREATED: '+task.id+' by '+i.user.id);
+      return i.editReply('復旧タスクを最終承認し、復旧報告書を自動作成しました。ID：'+task.id);
+    }
+
     if(i.isChatInputCommand()&&i.commandName==='emergency-resume-request'){
       if(!isAdmin(i))return i.reply({content:'管理者専用機能です。',ephemeral:true});
       await i.deferReply({ephemeral:true});
