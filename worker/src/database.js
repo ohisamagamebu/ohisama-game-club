@@ -135,3 +135,17 @@ export async function listMyDrafts(env, actorId, limit = 20, offset = 0) {
     LIMIT ${safeLimit} OFFSET ${safeOffset}
   `.collect();
 }
+
+
+export async function listPublicBlogStats(env, limit = 10) {
+  const safeLimit = Math.max(1, Math.min(20, Number(limit) || 10));
+  const db = database(env);
+  return db.sql`
+    SELECT id, slug, title, author_name AS author,
+           published_at AS "publishedAt", view_count AS "viewCount"
+    FROM blog_posts
+    WHERE status = 'published' AND published_at <= NOW()
+    ORDER BY view_count DESC, published_at DESC
+    LIMIT ${safeLimit}
+  `.collect();
+}
