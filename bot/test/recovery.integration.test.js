@@ -31,16 +31,27 @@ test('incident-linked recovery workflow enforces independent review and snapshot
     );
 
     const stoppedAt = new Date(Date.now() - 60 * 60 * 1000).toISOString();
-    await updateIncident({
-      incidentId, actorId: 'ci-incident-admin', status: 'resolved',
-      rootCause: 'CI test root cause', impact: 'CI-only isolated database',
-      prevention: 'CI cleanup', stoppedAt
-    });
+    await assert.rejects(
+      updateIncident({
+        incidentId, actorId: 'ci-incident-admin', status: 'resolved',
+        rootCause: 'CI test root cause', impact: 'CI-only isolated database',
+        prevention: 'CI cleanup', stoppedAt
+      }),
+      /監視中へ移行/
+    );
     const monitoring = await updateIncident({
       incidentId, actorId: 'ci-incident-admin', status: 'monitoring',
       rootCause: 'CI test root cause', impact: 'CI-only isolated database',
-      prevention: 'CI cleanup'
+      prevention: 'CI cleanup', stoppedAt
     });
+    await assert.rejects(
+      updateIncident({
+        incidentId, actorId: 'ci-incident-admin', status: 'resolved',
+        rootCause: 'CI test root cause', impact: 'CI-only isolated database',
+        prevention: 'CI cleanup'
+      }),
+      /24時間の強化監視期間中/
+    );
     assert.ok(monitoring.recovered_at, 'entering monitoring records the recovery time');
     assert.ok(new Date(monitoring.monitoring_until).getTime() > Date.now() + 23 * 60 * 60 * 1000,
       'entering monitoring starts a fresh 24-hour monitoring window');
