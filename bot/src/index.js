@@ -231,6 +231,17 @@ client.on(Events.InteractionCreate,async i=>{
       await adminLog('🚨 EMERGENCY STOP by '+i.user.id+'\\nReason: '+reason);
       return i.editReply('🚨 緊急停止を有効にしました。ブログ投稿・承認・却下は停止し、公開サイトの閲覧APIは継続します。解除は別管理者の承認フローを通すまで実行できません。');
     }
+    if(i.isChatInputCommand()&&i.commandName==='emergency-resume-request'){
+      if(!isAdmin(i))return i.reply({content:'管理者専用機能です。',ephemeral:true});
+      await i.deferReply({ephemeral:true});
+      const reason=i.options.getString('reason',true).trim();
+      if(i.options.getBoolean('safety-confirmed')!==true) return i.editReply('安全確認が完了していないため、解除申請は作成できません。');
+      const result=await createEmergencyReleaseRequest(i.user.id,reason);
+      if(!result.created) return i.editReply('すでに有効な解除申請があります。承認通知チャンネルを確認してください。');
+      await sendEmergencyReleaseCard(result.request);
+      await adminLog('EMERGENCY RESUME REQUESTED: '+result.request.id+' by '+i.user.id);
+      return i.editReply('解除申請を送信しました。別の管理者1名の承認後に再開されます。申請期限は24時間です。');
+    }
     if(i.isChatInputCommand()&&i.commandName==='panel'){
       if(!isAdmin(i))return i.reply({content:'管理者専用機能です。',ephemeral:true});
       await audit({actorId:i.user.id,action:'panel.open',targetType:'admin_panel'});return panelReply(i);
@@ -259,6 +270,23 @@ client.on(Events.InteractionCreate,async i=>{
         return i.reply({content:'Bot: '+(client.isReady()?'ONLINE':'OFFLINE')+'\nDB: '+db+'\n稼働時間: '+Math.floor(process.uptime())+'秒',ephemeral:true});
       }
       await i.deferUpdate();return panelReply({reply:p=>i.followUp({...p,ephemeral:true})});
+    }
+    if(i.isButton()&&i.customId.startsWith('emergency:release:')){
+      if(!isAdmin(i.member))return i.reply({content:'管理者専用機能です。',ephemeral:true});
+      const [, , action, requestId]=i.customId.split(':');
+      await i.deferUpdate();
+      const result=await decideEmergencyRelease(requestId,i.user.id,action==='approve'?'approve':'reject');
+      if(result.status==='approved'){
+        await i.message.edit({content:'解除承認済み・システム再開',embeds:i.message.embeds,components:[]});
+        await adminLog('EMERGENCY RESUMED: request '+requestId+' approved by '+i.user.id);
+        return i.followUp({content:'解除を承認し、システムを再開しました。',ephemeral:true});
+      }
+      if(result.status==='rejected'||result.status==='expired'){
+        await i.message.edit({content:result.status==='expired'?'解除申請は期限切れです。':'解除申請は却下されました。',embeds:i.message.embeds,components:[]});
+        await adminLog('EMERGENCY RESUME '+result.status.toUpperCase()+': request '+requestId+' by '+i.user.id);
+        return i.followUp({content:result.status==='expired'?'申請期限が切れています。':'解除申請を却下しました。',ephemeral:true});
+      }
+      return i.followUp({content:'承認を記録しました。',ephemeral:true});
     }
     if(i.isButton()&&i.customId.startsWith('blog:')){
       const bits=i.customId.split(':'),action=bits[1],postId=bits[2];
