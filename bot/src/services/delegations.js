@@ -1,14 +1,16 @@
 import { pool } from '../db.js';
 
 const RECOVERY_PERMISSION = 'recovery:progress';
+const TASK_PERMISSION = 'recovery:tasks';
 
 /**
  * Grant the only currently supported proxy scope: updating recovery progress
  * while emergency stop is active. A real server/blog administrator must call
  * this function; callers are checked again at the command boundary.
  */
-export async function grantRecoveryProxy({ userId, grantedBy, hours }) {
+export async function grantRecoveryProxy({ userId, grantedBy, hours, scope = 'progress' }) {
   const duration = Number(hours);
+  const permissions = scope === 'tasks' ? [TASK_PERMISSION] : scope === 'both' ? [RECOVERY_PERMISSION, TASK_PERMISSION] : [RECOVERY_PERMISSION];
   if (!Number.isInteger(duration) || duration < 1 || duration > 720) {
     throw new Error('代理権限の有効期間は1〜720時間で指定してください。');
   }
@@ -20,12 +22,12 @@ export async function grantRecoveryProxy({ userId, grantedBy, hours }) {
     await db.query('BEGIN');
     const result = await db.query(
       "INSERT INTO admin_delegations (discord_user_id,granted_by_discord_id,permissions,valid_from,valid_until) VALUES ($1,$2,$3::jsonb,NOW(),NOW()+($4::int * interval '1 hour')) RETURNING id,discord_user_id,granted_by_discord_id,valid_from,valid_until",
-      [userId, grantedBy, JSON.stringify([RECOVERY_PERMISSION]), duration]
+      [userId, grantedBy, JSON.stringify(permissions), duration]
     );
     const delegation = result.rows[0];
     await db.query(
       "INSERT INTO audit_logs (actor_discord_id,action,target_type,target_id,after_state,success) VALUES ($1,'admin.proxy_grant','admin_delegation',$2,$3::jsonb,true)",
-      [grantedBy, delegation.id, JSON.stringify({ userId, permissions: [RECOVERY_PERMISSION], validUntil: delegation.valid_until })]
+      [grantedBy, delegation.id, JSON.stringify({ userId, permissions, validUntil: delegation.valid_until })]
     );
     await db.query('COMMIT');
     return delegation;
@@ -38,7 +40,7 @@ export async function grantRecoveryProxy({ userId, grantedBy, hours }) {
 }
 
 export async function hasProxyPermission(userId, permission) {
-  if (permission !== RECOVERY_PERMISSION) return false;
+  if (![RECOVERY_PERMISSION, TASK_PERMISSION].includes(permission)) return false;
   const result = await pool.query(
     "SELECT 1 FROM admin_delegations WHERE discord_user_id=$1 AND revoked_at IS NULL AND valid_from<=NOW() AND valid_until>NOW() AND permissions @> $2::jsonb LIMIT 1",
     [userId, JSON.stringify([permission])]
