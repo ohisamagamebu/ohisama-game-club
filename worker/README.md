@@ -25,6 +25,7 @@ tests pass.
 - Emergency-stop activation/status, recovery-progress updates, time-limited delegated recovery scopes with OTP-protected grant/revoke, and recent audit-log lookup.
 - Emergency-resume requests with safety confirmation, a separate administrator's approval/rejection, OTP verification, and a 24-hour monitoring window recorded against the incident.
 - Website member administration: private member listing (including inactive profiles), create/edit/publication status changes with OTP, HTTPS-only X/YouTube URL host allowlists, emergency-stop enforcement, and audit records.
+- Admin blog moderation: OTP-protected unpublish, edit-for-reapproval, and republish requests. Revisions are versioned, reapproval uses the review outbox, and authors receive DM notices.
 - Database health check and unit tests for signatures, API routes,
   authorization, storage validation, OTP, and scheduled handlers.
 
