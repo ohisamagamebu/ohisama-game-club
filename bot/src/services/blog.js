@@ -99,8 +99,8 @@ export async function submitPost(input) {
   try {
     await client.query('BEGIN');
     await client.query(
-      "INSERT INTO blog_posts (id,slug,author_discord_id,author_name,title,body_markdown,status) VALUES ($1,$1,$2,$3,$4,$5,'pending')",
-      [id, input.actorId, input.authorName, title, body]
+      "INSERT INTO blog_posts (id,slug,author_discord_id,author_name,title,body_markdown,status,is_official) VALUES ($1,$1,$2,$3,$4,$5,'pending',$6)",
+      [id, input.actorId, input.authorName, title, body, input.isOfficial === true]
     );
     for (let i = 0; i < attachments.length; i++) {
       const image = await uploadImage(attachments[i], id, i);
@@ -115,7 +115,7 @@ export async function submitPost(input) {
       action: 'blog.submit',
       targetId: id,
       beforeState: { status: 'none' },
-      afterState: { title, status: 'pending', imageCount: images.length }
+      afterState: { title, status: 'pending', imageCount: images.length, official: input.isOfficial === true }
     });
     await client.query('COMMIT');
     committed = true;
