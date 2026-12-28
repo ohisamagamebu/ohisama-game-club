@@ -86,7 +86,7 @@ async function readLimitedBody(request) {
   }
 }
 
-async function handleDiscordInteraction(request, env) {
+async function handleDiscordInteraction(request, env, ctx) {
   const rawBody = await readLimitedBody(request);
   if (rawBody === null) return json({ error: "Request body is too large." }, 413);
   if (rawBody === undefined) return json({ error: "Request body must be valid UTF-8." }, 400);
@@ -108,17 +108,30 @@ async function handleDiscordInteraction(request, env) {
     if (!userId) {
       return json({ type: 4, data: { content: "Discordユーザー情報を確認できませんでした。", flags: 64 } });
     }
-    try {
-      const drafts = await listMyDrafts(env, userId, 20, 0);
-      const lines = drafts.map((draft, index) => {
-        const updated = new Date(draft.updatedAt).toLocaleString("ja-JP", { timeZone: "Asia/Tokyo" });
-        return `${index + 1}. ${draft.title}\\nID: ${draft.id} / 写真: ${draft.imageCount}枚 / 更新: ${updated}`;
-      });
-      const content = "📝 あなたの下書き（最新20件）\\n\\n" + (lines.join("\\n\\n") || "下書きはありません。");
-      return json({ type: 4, data: { content, flags: 64 } });
-    } catch {
-      return json({ type: 4, data: { content: "下書き一覧を取得できませんでした。データベース設定を確認してください。", flags: 64 } });
+    if (!ctx?.waitUntil || !interaction.application_id || !interaction.token) {
+      return json({ type: 4, data: { content: "この操作を安全に処理できる実行環境がありません。", flags: 64 } });
     }
+    const task = (async () => {
+      let content;
+      try {
+        const drafts = await listMyDrafts(env, userId, 20, 0);
+        const lines = drafts.map((draft, index) => {
+          const updated = new Date(draft.updatedAt).toLocaleString("ja-JP", { timeZone: "Asia/Tokyo" });
+          return `${index + 1}. ${draft.title}\\nID: ${draft.id} / 写真: ${draft.imageCount}枚 / 更新: ${updated}`;
+        });
+        content = "📝 あなたの下書き（最新20件）\\n\\n" + (lines.join("\\n\\n") || "下書きはありません。");
+      } catch {
+        content = "下書き一覧を取得できませんでした。データベース設定を確認してください。";
+      }
+      const url = `https://discord.com/api/v10/webhooks/${encodeURIComponent(interaction.application_id)}/${encodeURIComponent(interaction.token)}/messages/@original`;
+      await fetch(url, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ content, allowed_mentions: { parse: [] } })
+      }).catch(() => {});
+    })();
+    ctx.waitUntil(task);
+    return json({ type: 5, data: { flags: 64 } });
   }
 
   return json({
@@ -149,7 +162,7 @@ function corsHeaders(request, env) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const cors = corsHeaders(request, env);
 
@@ -175,7 +188,7 @@ export default {
     }
 
     if (url.pathname === "/discord/interactions" && request.method === "POST") {
-      return handleDiscordInteraction(request, env);
+      return handleDiscordInteraction(request, env, ctx);
     }
     if (url.pathname === "/discord/interactions") {
       return new Response("Method Not Allowed", { status: 405, headers: { allow: "POST" } });
