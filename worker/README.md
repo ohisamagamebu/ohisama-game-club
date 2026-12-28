@@ -19,6 +19,7 @@ tests pass.
 - Discord slash commands:
   - `/blog-draft` — save a private draft with up to 10 validated Discord image attachments.
   - `/blog-draft-edit` — update the caller's draft text without changing its images.
+  - `/blog-draft-image-add`, `/blog-draft-image-replace`, `/blog-draft-image-remove` — manage draft images in slots 0–9; additions and replacements are validated and stored in Cloudinary.
   - `/blog-my-drafts` — privately list the caller's drafts.
   - `/blog-stats` — privately show the published blog view ranking; requires Discord Administrator permission or a configured admin role.
 - Deferred interaction responses for database-backed commands, followed by an interaction-webhook edit.
