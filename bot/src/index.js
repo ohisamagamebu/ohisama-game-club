@@ -1,0 +1,129 @@
+import express from 'express';
+import helmet from 'helmet';
+import {ActionRowBuilder,ButtonBuilder,ButtonStyle,Client,EmbedBuilder,Events,GatewayIntentBits,ModalBuilder,TextInputBuilder,TextInputStyle} from 'discord.js';
+import {config} from './config.js';
+import {pool,query,healthCheck} from './db.js';
+import {audit} from './services/audit.js';
+import {approvePost,rejectPost,submitPost} from './services/blog.js';
+
+const client=new Client({intents:[GatewayIntentBits.Guilds,GatewayIntentBits.GuildMembers]});
+const app=express();
+app.use(helmet()); app.use(express.json({limit:'32kb'}));
+app.use((req,res,next)=>{
+  const origin=req.headers.origin;
+  if(origin===config.publicSiteOrigin){res.setHeader('Access-Control-Allow-Origin',origin);res.setHeader('Vary','Origin');}
+  res.setHeader('Access-Control-Allow-Methods','GET,OPTIONS');res.setHeader('Access-Control-Allow-Headers','Content-Type');
+  if(req.method==='OPTIONS') return res.sendStatus(204); next();
+});
+app.get('/health',async(_req,res)=>{
+  try{await healthCheck();res.json({status:'ok',bot:client.isReady()?'online':'starting',database:'connected'});}
+  catch{res.status(503).json({status:'degraded',bot:client.isReady()?'online':'starting',database:'disconnected'});}
+});
+app.get('/api/blogs',async(req,res)=>{
+  try{
+    const limit=Math.min(Math.max(Number(req.query.limit||10),1),50),offset=Math.max(Number(req.query.offset||0),0);
+    const r=await query("SELECT p.id,p.slug,p.title,p.summary,p.author_name AS author,p.author_member_id AS \"authorId\",p.published_at AS \"publishedAt\",COALESCE(json_agg(json_build_object('url',i.public_url,'position',i.position) ORDER BY i.position) FILTER(WHERE i.id IS NOT NULL),'[]') AS images FROM blog_posts p LEFT JOIN blog_images i ON i.post_id=p.id WHERE p.status='published' AND p.published_at<=NOW() GROUP BY p.id ORDER BY p.published_at DESC LIMIT $1 OFFSET $2",[limit,offset]);
+    res.setHeader('Cache-Control','public, max-age=30, stale-while-revalidate=60');res.json({items:r.rows,limit,offset});
+  }catch(e){console.error(e);res.status(500).json({error:'ブログ一覧を取得できませんでした。'});}
+});
+app.get('/api/blogs/:slug',async(req,res)=>{
+  try{
+    const r=await query("SELECT p.id,p.slug,p.title,p.body_markdown AS body,p.summary,p.author_name AS author,p.author_member_id AS \"authorId\",p.published_at AS \"publishedAt\",COALESCE(json_agg(json_build_object('url',i.public_url,'position',i.position) ORDER BY i.position) FILTER(WHERE i.id IS NOT NULL),'[]') AS images FROM blog_posts p LEFT JOIN blog_images i ON i.post_id=p.id WHERE p.slug=$1 AND p.status='published' AND p.published_at<=NOW() GROUP BY p.id",[req.params.slug]);
+    if(!r.rows[0]) return res.sendStatus(404);res.setHeader('Cache-Control','public, max-age=30, stale-while-revalidate=60');res.json(r.rows[0]);
+  }catch(e){console.error(e);res.status(500).json({error:'ブログ記事を取得できませんでした。'});}
+});
+function isAdmin(member){
+  if(!member)return false;
+  return Boolean(member.permissions?.has('Administrator')||[...config.blogAdminRoleIds,...config.serverAdminRoleIds].some(id=>member.roles?.cache?.has(id)));
+}
+async function adminLog(text){
+  const ch=await client.channels.fetch(config.logChannelId).catch(()=>null);
+  if(ch?.isTextBased()) await ch.send({content:text}).catch(console.error);
+}
+async function sendReview(interaction,post){
+  const ch=await client.channels.fetch(config.reviewChannelId);
+  if(!ch?.isTextBased())throw new Error('承認通知チャンネルが見つかりません。');
+  const embed=new EmbedBuilder().setColor(0xffc247).setTitle(post.title).setDescription(post.body_markdown.slice(0,3500))
+    .addFields({name:'投稿者',value:post.author_name,inline:true},{name:'写真',value:String(post.imageCount),inline:true},{name:'状態',value:'承認待ち',inline:true},{name:'記事ID',value:post.id});
+  const row=new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId('blog:approve:'+post.id).setLabel('承認して公開').setStyle(ButtonStyle.Success),
+    new ButtonBuilder().setCustomId('blog:reject:'+post.id).setLabel('却下').setStyle(ButtonStyle.Danger)
+  );
+  await ch.send({embeds:[embed],components:[row]});
+}
+async function panelReply(interaction){
+  const r=await query("SELECT COUNT(*) FILTER(WHERE status='pending')::int AS pending,COUNT(*) FILTER(WHERE status='published')::int AS published FROM blog_posts");
+  const embed=new EmbedBuilder().setColor(0xffc247).setTitle('☀️ おひさまゲーム部 管理パネル').setDescription('Discord内の管理メニュー')
+    .addFields({name:'承認待ち',value:String(r.rows[0].pending),inline:true},{name:'公開中',value:String(r.rows[0].published),inline:true},{name:'Bot',value:client.isReady()?'ONLINE':'OFFLINE',inline:true});
+  const row=new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId('panel:refresh').setLabel('更新').setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setCustomId('panel:pending').setLabel('承認待ち一覧').setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId('panel:health').setLabel('稼働状況').setStyle(ButtonStyle.Secondary)
+  );
+  return interaction.reply({embeds:[embed],components:[row],ephemeral:true});
+}
+client.on(Events.InteractionCreate,async i=>{
+  try{
+    if(i.isChatInputCommand()&&i.commandName==='panel'){
+      if(!isAdmin(i.member))return i.reply({content:'管理者専用機能です。',ephemeral:true});
+      await audit({actorId:i.user.id,action:'panel.open',targetType:'admin_panel'});return panelReply(i);
+    }
+    if(i.isChatInputCommand()&&i.commandName==='blog-submit'){
+      await i.deferReply({ephemeral:true});
+      const title=i.options.getString('title',true).trim();
+      const body=['body1','body2','body3'].map(k=>i.options.getString(k)).filter(Boolean).join('\n\n');
+      const attachments=Array.from({length:10},(_,n)=>i.options.getAttachment('photo'+(n+1))).filter(Boolean);
+      const post=await submitPost({actorId:i.user.id,title,body,attachments,authorName:i.member?.displayName||i.user.globalName||i.user.username});
+      const saved=(await query('SELECT * FROM blog_posts WHERE id=$1',[post.id])).rows[0];
+      await sendReview(i,{...saved,imageCount:post.imageCount});
+      await i.editReply('投稿を受け付けました！管理者の承認後に公開されます。');
+    }
+    if(i.isButton()&&i.customId.startsWith('panel:')){
+      if(!isAdmin(i.member))return i.reply({content:'管理者専用機能です。',ephemeral:true});
+      if(i.customId==='panel:pending'){
+        const r=await query("SELECT title,author_name,id FROM blog_posts WHERE status='pending' ORDER BY created_at LIMIT 20");
+        return i.reply({content:r.rows.map(p=>'• '+p.title+' — '+p.author_name+' ('+p.id+')').join('\n')||'承認待ちはありません。',ephemeral:true});
+      }
+      if(i.customId==='panel:health'){
+        const db=await healthCheck().then(()=>'接続中').catch(()=>'切断');
+        return i.reply({content:'Bot: '+(client.isReady()?'ONLINE':'OFFLINE')+'\nDB: '+db+'\n稼働時間: '+Math.floor(process.uptime())+'秒',ephemeral:true});
+      }
+      await i.deferUpdate();return panelReply({reply:p=>i.followUp({...p,ephemeral:true})});
+    }
+    if(i.isButton()&&i.customId.startsWith('blog:')){
+      const bits=i.customId.split(':'),action=bits[1],postId=bits[2];
+      if(!isAdmin(i.member))return i.reply({content:'管理者専用機能です。',ephemeral:true});
+      if(action==='reject'){
+        const modal=new ModalBuilder().setCustomId('blog:reject-reason:'+postId).setTitle('記事の却下');
+        const reason=new TextInputBuilder().setCustomId('reason').setLabel('却下理由').setStyle(TextInputStyle.Paragraph).setMaxLength(1000).setRequired(true);
+        modal.addComponents(new ActionRowBuilder().addComponents(reason));return i.showModal(modal);
+      }
+      if(action==='approve'){
+        await i.deferUpdate();const post=await approvePost(postId,i.user.id);
+        await i.message.edit({content:'承認・公開済み',embeds:i.message.embeds,components:[]});
+        const author=await client.users.fetch(post.author_discord_id).catch(()=>null);
+        await author?.send('ブログ「'+post.title+'」が承認され、公開されました！').catch(()=>{});
+        await adminLog('BLOG APPROVED: '+post.id+' by '+i.user.id);
+      }
+    }
+    if(i.isModalSubmit()&&i.customId.startsWith('blog:reject-reason:')){
+      if(!isAdmin(i.member))return i.reply({content:'管理者専用機能です。',ephemeral:true});
+      const id=i.customId.split(':').at(-1),reason=i.fields.getTextInputValue('reason').trim();
+      const post=await rejectPost(id,i.user.id,reason);
+      const author=await client.users.fetch(post.author_discord_id).catch(()=>null);
+      await author?.send('ブログ「'+post.title+'」は却下されました。理由：'+reason).catch(()=>{});
+      await adminLog('BLOG REJECTED: '+post.id+' by '+i.user.id);
+      return i.reply({content:'却下しました。投稿者へDMで通知しました。',ephemeral:true});
+    }
+  }catch(e){
+    console.error('[interaction]',e);
+    if(i.isRepliable()&&!i.replied&&!i.deferred)await i.reply({content:'処理に失敗しました。管理者へ通知しました。',ephemeral:true}).catch(()=>{});
+    else if(i.isRepliable())await i.followUp({content:'処理に失敗しました。管理者へ通知しました。',ephemeral:true}).catch(()=>{});
+    await adminLog('BOT ERROR: '+String(e.message||e).slice(0,1200));
+  }
+});
+client.once(Events.ClientReady,c=>console.log('Discord bot ready: '+c.user.tag));
+client.on(Events.Error,e=>console.error('[discord]',e));
+app.listen(config.port,()=>console.log('Public API listening on port '+config.port));
+await client.login(config.discordToken);
+process.on('SIGTERM',async()=>{await pool.end();client.destroy();process.exit(0);});

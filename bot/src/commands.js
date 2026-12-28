@@ -1,0 +1,19 @@
+import { SlashCommandBuilder, PermissionFlagsBits } from 'discord.js';
+export const commands = [
+  new SlashCommandBuilder().setName('panel').setDescription('おひさまゲーム部の管理パネルを開きます').setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
+  new SlashCommandBuilder().setName('blog-submit').setDescription('ブログ記事を承認申請します')
+    .addStringOption(o=>o.setName('title').setDescription('タイトル（100文字以内）').setMaxLength(100).setRequired(true))
+    .addStringOption(o=>o.setName('body1').setDescription('本文1/3（最大4,000文字）').setMaxLength(4000).setRequired(true))
+    .addStringOption(o=>o.setName('body2').setDescription('本文2/3（最大4,000文字）').setMaxLength(4000))
+    .addStringOption(o=>o.setName('body3').setDescription('本文3/3（最大2,000文字）').setMaxLength(2000))
+    .addAttachmentOption(o=>o.setName('photo1').setDescription('写真1'))
+    .addAttachmentOption(o=>o.setName('photo2').setDescription('写真2'))
+    .addAttachmentOption(o=>o.setName('photo3').setDescription('写真3'))
+    .addAttachmentOption(o=>o.setName('photo4').setDescription('写真4'))
+    .addAttachmentOption(o=>o.setName('photo5').setDescription('写真5'))
+    .addAttachmentOption(o=>o.setName('photo6').setDescription('写真6'))
+    .addAttachmentOption(o=>o.setName('photo7').setDescription('写真7'))
+    .addAttachmentOption(o=>o.setName('photo8').setDescription('写真8'))
+    .addAttachmentOption(o=>o.setName('photo9').setDescription('写真9'))
+    .addAttachmentOption(o=>o.setName('photo10').setDescription('写真10'))
+];
