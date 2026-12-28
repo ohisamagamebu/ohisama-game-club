@@ -1853,3 +1853,65 @@ export async function editPostForReapprovalWorker(env, input) {
     return {...rows[0],imageCount:images[0]?.count||0};
   });
 }
+
+export async function processApprovalDeadlinesWorker(env) {
+  const db=database(env);
+  return db.transaction(async tx=>{
+    const expired=await tx.sql`
+      WITH due AS (
+        SELECT id,target_type,target_id,requested_by_discord_id
+        FROM approval_requests
+        WHERE status='pending' AND expires_at<=NOW()
+        ORDER BY expires_at LIMIT 50
+        FOR UPDATE SKIP LOCKED
+      )
+      UPDATE approval_requests a SET status='expired',completed_at=NOW()
+      FROM due WHERE a.id=due.id
+      RETURNING a.id,a.target_type,a.target_id,a.requested_by_discord_id
+    `.collect();
+    const reminders=await tx.sql`
+      UPDATE approval_requests SET reminded_at=NOW()
+      WHERE id IN (
+        SELECT id FROM approval_requests
+        WHERE status='pending' AND reminded_at IS NULL
+          AND expires_at>NOW() AND expires_at<=NOW()+INTERVAL '1 hour'
+        ORDER BY expires_at LIMIT 50 FOR UPDATE SKIP LOCKED
+      )
+      RETURNING id,target_type,target_id,requested_by_discord_id,expires_at
+    `.collect();
+    for(const request of expired){
+      await tx.sql.exec`
+        INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,after_state,success,detail)
+        VALUES (NULL,'approval.expired',${request.target_type},${request.id},
+          '{"status":"expired"}'::jsonb,true,'期限切れにより自動失効')
+      `;
+    }
+    for(const request of reminders){
+      await tx.sql.exec`
+        INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,after_state,success,detail)
+        VALUES (NULL,'approval.reminder',${request.target_type},${request.id},
+          '{"reminded":true}'::jsonb,true,'期限1時間前のリマインド')
+      `;
+    }
+    const stop=await tx.sql`SELECT value FROM system_settings WHERE key='emergency_stop' FOR UPDATE`.collect();
+    let emergencyReminder=null;
+    if(stop[0]?.value?.enabled===true){
+      const state=stop[0].value;
+      const last=Date.parse(state.lastReminderAt||state.stoppedAt||0);
+      if(!Number.isFinite(last)||Date.now()-last>=60*60*1000){
+        emergencyReminder={...state,lastReminderAt:new Date().toISOString()};
+        await tx.sql.exec`
+          UPDATE system_settings SET value=${JSON.stringify(emergencyReminder)}::jsonb,updated_at=NOW()
+          WHERE key='emergency_stop'
+        `;
+        await tx.sql.exec`
+          INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,after_state,success,detail)
+          VALUES (NULL,'system.emergency_stop_reminder','system','emergency_stop',
+            ${JSON.stringify({enabled:true,lastReminderAt:emergencyReminder.lastReminderAt})}::jsonb,true,
+            '定期的な緊急停止状況通知')
+        `;
+      }
+    }
+    return {expired,reminders,emergencyReminder};
+  });
+}
