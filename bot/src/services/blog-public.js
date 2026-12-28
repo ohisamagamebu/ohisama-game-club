@@ -50,7 +50,7 @@ export async function recordPublishedBlogView(identifier, visitorToken) {
   const result = await query(
     `WITH inserted AS (
        INSERT INTO view_events(post_id,visitor_hash,viewed_on)
-       VALUES($1,$2,CURRENT_DATE)
+       SELECT id,$2,CURRENT_DATE FROM blog_posts WHERE id=$1 AND status='published' AND published_at<=NOW()
        ON CONFLICT(post_id,visitor_hash,viewed_on) DO NOTHING
        RETURNING post_id
      )
