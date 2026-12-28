@@ -28,6 +28,10 @@ export async function issueOtpChallenge({ userId, action, payload }) {
       'INSERT INTO otp_challenges (discord_user_id,action,payload,code_salt,code_hash,expires_at) VALUES ($1,$2,$3::jsonb,$4,$5,NOW()+interval \'5 minutes\') RETURNING id',
       [userId, action, JSON.stringify(payload || {}), salt, codeHash]
     );
+    await db.query(
+      "INSERT INTO audit_logs (actor_discord_id,action,target_type,target_id,after_state,success) VALUES ($1,'auth.otp_issued','otp_challenge',$2,'{\"expiresInSeconds\":300}'::jsonb,true)",
+      [userId, result.rows[0].id]
+    );
     await db.query('COMMIT');
     return { id: result.rows[0].id, code };
   } catch (error) {
@@ -77,6 +81,10 @@ export async function verifyOtpChallenge({ challengeId, userId, code }) {
         'UPDATE otp_challenges SET attempts=$2,invalidated_at=CASE WHEN $2>=3 THEN NOW() ELSE invalidated_at END WHERE id=$1',
         [challengeId, attempts]
       );
+      await db.query(
+        "INSERT INTO audit_logs (actor_discord_id,action,target_type,target_id,after_state,success,detail) VALUES ($1,'auth.otp_failed','otp_challenge',$2,$3::jsonb,false,'確認コード不一致。コード値は記録しない')",
+        [userId, challengeId, JSON.stringify({ attempts })]
+      );
       await db.query('COMMIT');
       return {
         ok: false,
@@ -86,6 +94,10 @@ export async function verifyOtpChallenge({ challengeId, userId, code }) {
       };
     }
     await db.query('UPDATE otp_challenges SET completed_at=NOW() WHERE id=$1', [challengeId]);
+    await db.query(
+      "INSERT INTO audit_logs (actor_discord_id,action,target_type,target_id,after_state,success) VALUES ($1,'auth.otp_verified','otp_challenge',$2,'{\"verified\":true}'::jsonb,true)",
+      [userId, challengeId]
+    );
     await db.query('COMMIT');
     return { ok: true, action: challenge.action, payload: challenge.payload };
   } catch (error) {
