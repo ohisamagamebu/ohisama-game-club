@@ -204,7 +204,7 @@ async function sendEmergencyReleaseCard(request){
 
 async function processApprovalDeadlines(){
   const db=await pool.connect();
-  let expired=[],reminders=[];
+  let expired=[],reminders=[],emergencyReminder=null;
   try{
     await db.query('BEGIN');
     expired=(await db.query(
@@ -219,11 +219,27 @@ async function processApprovalDeadlines(){
         [request.target_type,request.id]
       );
     }
-    for(const request of reminders){
+    if(emergencyReminder){
+    await adminLog('🚨 緊急停止は継続中です。理由: '+String(emergencyReminder.reason||'未記録')+' / 復旧進捗: '+String(emergencyReminder.recoveryProgress||'未更新')+' / 次の対応を /recovery-progress で更新してください。');
+  }
+  for(const request of reminders){
       await db.query(
         "INSERT INTO audit_logs (action,target_type,target_id,after_state,success,detail) VALUES ('approval.reminder',$1,$2,'{\"reminded\":true}'::jsonb,true,'期限1時間前のリマインド')",
         [request.target_type,request.id]
       );
+    }
+    const stop=await db.query("SELECT value FROM system_settings WHERE key='emergency_stop' FOR UPDATE");
+    if(stop.rows[0]?.value?.enabled===true){
+      const state=stop.rows[0].value;
+      const last=Date.parse(state.lastReminderAt||state.stoppedAt||0);
+      if(!Number.isFinite(last)||Date.now()-last>=60*60*1000){
+        emergencyReminder={...state,lastReminderAt:new Date().toISOString()};
+        await db.query("UPDATE system_settings SET value=$1::jsonb,updated_at=NOW() WHERE key='emergency_stop'",[JSON.stringify(emergencyReminder)]);
+        await db.query(
+          "INSERT INTO audit_logs (action,target_type,target_id,after_state,success,detail) VALUES ('system.emergency_stop_reminder','system','emergency_stop',$1::jsonb,true,'定期的な緊急停止状況通知')",
+          [JSON.stringify({enabled:true,lastReminderAt:emergencyReminder.lastReminderAt})]
+        );
+      }
     }
     await db.query('COMMIT');
   }catch(error){
@@ -236,6 +252,27 @@ async function processApprovalDeadlines(){
   for(const request of expired){
     await adminLog('⌛ 承認申請が期限切れで自動失効しました: '+request.id+' ('+request.target_type+')');
   }
+}
+
+async function updateRecoveryProgress(actorId,progress){
+  const db=await pool.connect();
+  try{
+    await db.query('BEGIN');
+    const result=await db.query("SELECT value FROM system_settings WHERE key='emergency_stop' FOR UPDATE");
+    if(result.rows[0]?.value?.enabled!==true) throw new Error('緊急停止中ではありません。');
+    const previous=result.rows[0].value;
+    const next={...previous,recoveryProgress:progress,progressUpdatedAt:new Date().toISOString(),progressUpdatedBy:actorId};
+    await db.query("UPDATE system_settings SET value=$1::jsonb,updated_by_discord_id=$2,updated_at=NOW() WHERE key='emergency_stop'",[JSON.stringify(next),actorId]);
+    await db.query(
+      "INSERT INTO audit_logs (actor_discord_id,action,target_type,target_id,before_state,after_state,success) VALUES ($1,'system.recovery_progress','system','emergency_stop',$2::jsonb,$3::jsonb,true)",
+      [actorId,JSON.stringify({recoveryProgress:previous.recoveryProgress||null}),JSON.stringify({recoveryProgress:progress})]
+    );
+    await db.query('COMMIT');
+    return next;
+  }catch(error){
+    await db.query('ROLLBACK').catch(()=>{});
+    throw error;
+  }finally{db.release();}
 }
 
 async function panelReply(interaction){
@@ -251,6 +288,15 @@ async function panelReply(interaction){
 }
 client.on(Events.InteractionCreate,async i=>{
   try{
+    if(i.isChatInputCommand()&&i.commandName==='recovery-progress'){
+      if(!isAdmin(i))return i.reply({content:'管理者専用機能です。',ephemeral:true});
+      await i.deferReply({ephemeral:true});
+      const progress=i.options.getString('progress',true).trim();
+      if(!progress)return i.editReply('復旧進捗を入力してください。');
+      const state=await updateRecoveryProgress(i.user.id,progress);
+      await adminLog('RECOVERY PROGRESS UPDATED by '+i.user.id+': '+progress);
+      return i.editReply('復旧進捗を更新しました。次回の定期通知にも反映されます。');
+    }
     if(i.isChatInputCommand()&&i.commandName==='emergency-status'){
       if(!isAdmin(i))return i.reply({content:'管理者専用機能です。',ephemeral:true});
       const state=(await query("SELECT value FROM system_settings WHERE key='emergency_stop'")).rows[0]?.value||{enabled:false};
