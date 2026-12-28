@@ -420,7 +420,7 @@ client.on(Events.InteractionCreate,async i=>{
       await i.deferReply({ephemeral:true});
       const incident=await createIncident({severity:i.options.getString('severity',true),summary:i.options.getString('summary',true),rootCause:i.options.getString('cause',true),impact:i.options.getString('impact',true),actorId:i.user.id});
       await adminLog('INCIDENT CREATED: '+incident.id+' by '+i.user.id);
-      return i.editReply('障害記録を作成しました。\nID：'+incident.id+'\n重要度：'+incident.severity+'\n※停止時刻を記録しました。復旧タスク作成時にこのIDを関連付けてください。');
+      return i.editReply('障害記録を作成しました。\nID：'+incident.id+'\n重要度：'+incident.severity+'\n※停止時刻は /incident-update で実時刻を記録してください。復旧タスク作成時にこのIDを関連付けてください。');
     }
     if(i.isChatInputCommand()&&i.commandName==='incident-update'){
       if(!isAdmin(i))return i.reply({content:'障害記録の更新は管理者専用です。',ephemeral:true});
