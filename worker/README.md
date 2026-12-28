@@ -36,10 +36,8 @@ The public API routes query the existing PostgreSQL schema. The SQL migrations
 under `bot/migrations/` still need to be applied to the Prisma Postgres
 instance before data-backed routes can return real records.
 
-Blog submission for approval, review-channel notifications, approval/rejection
-buttons, OTP workflows, scheduled publishing,
-the remaining Discord commands, backups, and recovery workflows are **not yet
-ported**. Commands not yet ported return a clear migration notice rather than
+Scheduled publishing execution, the remaining Discord commands, backups, and
+recovery workflows are **not yet ported**. Commands not yet ported return a clear migration notice rather than
 pretending the operation succeeded.
 
 ## Secrets
