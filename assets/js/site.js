@@ -157,7 +157,7 @@
       }
       if(blogSearchQuery){
         const query=blogSearchQuery.toLocaleLowerCase('ja');
-        filtered=filtered.filter(b=>[b.title,b.summary,b.author,b.body].some(value=>Array.isArray(value)?value.join(' ').toLocaleLowerCase('ja').includes(query):String(value||'').toLocaleLowerCase('ja').includes(query)));
+        filtered=filtered.filter(b=>[b.title,b.summary,b.author].some(value=>String(value||'').toLocaleLowerCase('ja').includes(query)));
       }
       if(blogResultCount) blogResultCount.textContent=blogSearchQuery ? `検索結果：${filtered.length}件` : `全${filtered.length}件`;
       if(latestBlog) {
