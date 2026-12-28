@@ -95,6 +95,8 @@ npm test
 npx wrangler dev
 ```
 
+Optional real Prisma Postgres smoke test: configure the dedicated non-production Actions secret `PRISMA_TEST_DATABASE_URL`, then run the manually gated `Prisma Postgres non-production smoke test` workflow and type `TEST DATABASE`. It applies migrations only to that dedicated test database and performs read-only Worker queries.
+
 Backup-tooling checks:
 
 ```sh
