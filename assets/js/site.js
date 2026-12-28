@@ -214,6 +214,26 @@
     });
     if(memberList) memberList.innerHTML='<button class="blog-member-chip active" type="button" data-member="all"><span>☀️</span>すべて</button><button class="blog-member-chip" type="button" data-member="official"><span>📣</span>公式</button>'+members.map(m=>`<button class="blog-member-chip" type="button" data-member="${esc(m.id)}"><span>${esc(m.icon || '☀️')}</span>${esc(m.name)}</button>`).join('');
     memberList?.addEventListener('click',e=>{const b=e.target.closest('[data-member]');if(!b)return;const value=b.dataset.member;if(memberFilter)memberFilter.value=value;memberList.querySelectorAll('.blog-member-chip').forEach(x=>x.classList.toggle('active',x===b));renderBlogArchive(value);document.querySelector('.blog-latest-section')?.scrollIntoView({behavior:'smooth',block:'start'});});
+    const trackBlogView = identifier => {
+      if(!blogApiBase)return;
+      let visitorId='';
+      try{
+        visitorId=sessionStorage.getItem('ohisama-blog-view-session')||'';
+        if(!visitorId){
+          visitorId=crypto.randomUUID();
+          sessionStorage.setItem('ohisama-blog-view-session',visitorId);
+        }
+      }catch{
+        try{visitorId=crypto.randomUUID();}catch{return;}
+      }
+      fetch(blogApiBase+'/api/blogs/'+encodeURIComponent(identifier)+'/view',{
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({visitorId}),
+        keepalive:true
+      }).catch(error=>console.warn('[blog] View tracking unavailable.',error));
+    };
+
     if(page==='blog-detail'){
       const id=new URLSearchParams(location.search).get('id');
       const localBlog=blogs.find(x=>x.id===id);
@@ -234,6 +254,7 @@
           .then(response=>response.ok?response.json():null)
           .then(post=>{
             if(!post){renderBlogArticle(localBlog);return;}
+            trackBlogView(id);
             const published=new Date(post.publishedAt);
             renderBlogArticle({
               ...post,
