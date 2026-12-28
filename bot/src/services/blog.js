@@ -650,21 +650,36 @@ export async function cleanupOrphanedBlogImages({ actorId, execute = false, mini
       new Date(object.LastModified).getTime() < cutoff
     );
     let deletedCount = 0;
+    let failedCount = 0;
+    const failureSamples = [];
     if (execute) {
       for (let index = 0; index < candidates.length; index += 1000) {
         const batch = candidates.slice(index, index + 1000);
-        const result = await s3.send(new DeleteObjectsCommand({
-          Bucket: config.s3Bucket,
-          Delete: { Objects: batch.map(object => ({ Key: object.Key })), Quiet: true }
-        }));
-        if (result.Errors?.length) {
-          throw new Error('一部の画像を削除できませんでした。失敗件数：' + result.Errors.length);
+        try {
+          const result = await s3.send(new DeleteObjectsCommand({
+            Bucket: config.s3Bucket,
+            Delete: { Objects: batch.map(object => ({ Key: object.Key })), Quiet: false }
+          }));
+          deletedCount += result.Deleted?.length || 0;
+          const failures = result.Errors || [];
+          failedCount += failures.length;
+          failureSamples.push(...failures.slice(0, Math.max(0, 10 - failureSamples.length)).map(item => ({
+            key: item.Key, code: item.Code || 'Unknown', message: String(item.Message || '').slice(0, 160)
+          })));
+        } catch (error) {
+          failedCount += batch.length;
+          if (failureSamples.length < 10) failureSamples.push({
+            key: batch[0]?.Key, code: 'RequestFailed', message: String(error.message || error).slice(0, 160)
+          });
         }
-        deletedCount += batch.length;
       }
+      const auditState = {
+        scanned: objects.length, orphaned: candidates.length, deleted: deletedCount,
+        failed: failedCount, minimumAgeHours: ageHours, failureSamples
+      };
       await db.query(
-        "INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,after_state,success,detail) VALUES($1,'blog.images_cleanup','storage','blog-images',$2::jsonb,true,'24時間以上経過した未参照画像の削除')",
-        [actorId, JSON.stringify({ scanned: objects.length, orphaned: candidates.length, deleted: deletedCount, minimumAgeHours: ageHours })]
+        "INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,after_state,success,detail) VALUES($1,'blog.images_cleanup','storage','blog-images',$2::jsonb,$3,$4)",
+        [actorId, JSON.stringify(auditState), failedCount === 0, failedCount ? '一部または全部の画像削除に失敗' : '24時間以上経過した未参照画像の削除']
       );
       await db.query('COMMIT');
     }
@@ -672,8 +687,10 @@ export async function cleanupOrphanedBlogImages({ actorId, execute = false, mini
       scanned: objects.length,
       orphanCount: candidates.length,
       deletedCount,
+      failedCount,
       minimumAgeHours: ageHours,
-      sampleKeys: candidates.slice(0, 10).map(object => object.Key)
+      sampleKeys: candidates.slice(0, 10).map(object => object.Key),
+      failureSamples
     };
   } catch (error) {
     if (db) await db.query('ROLLBACK').catch(() => {});
