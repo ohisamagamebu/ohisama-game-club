@@ -12,6 +12,7 @@ on:
       - "sponsor/**"
       - "assets/**"
       - "data/**"
+      - "scripts/**"
       - ".github/workflows/site-ci.yml"
   pull_request:
     paths:
@@ -39,5 +40,4 @@ jobs:
         run: |
           node --input-type=module -e "import fs from 'node:fs'; for (const file of fs.readdirSync('data').filter(name => name.endsWith('.json'))) { JSON.parse(fs.readFileSync('data/' + file, 'utf8')); console.log('OK', file); }"
       - name: Verify blog archive progressive loading hooks
-        run: |
-          node --input-type=module -e "import fs from 'node:fs'; const html=fs.readFileSync('blog/index.html','utf8'); const js=fs.readFileSync('assets/js/site.js','utf8'); if (!html.includes('id="blog-load-more"') || !js.includes("getElementById('blog-load-more')") || !js.includes('blogArchivePage+=1')) process.exit(1); console.log('Blog archive load-more hooks are present.');"
+        run: node scripts/check-site.mjs
