@@ -943,7 +943,7 @@ client.on(Events.InteractionCreate,async i=>{
         if(target.bot)throw new Error('Botアカウントには代理権限を付与できません。');
         const delegation=await grantRecoveryProxy({userId:target.id,grantedBy:i.user.id,hours:payload.hours,scope:payload.scope});
         await adminLog('PROXY RECOVERY GRANTED: '+delegation.id+' to '+target.id+' by '+i.user.id);
-        return i.editReply('本人確認が完了し、代理権限を付与しました。\n対象：'+target.tag+'\n権限：'+delegation.permissions.join('・')+'\n期限：'+new Date(delegation.valid_until).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})+'\nID：'+delegation.id);
+        return i.editReply('本人確認が完了し、代理権限を付与しました。\n対象：'+target.tag+'\n権限：'+payload.scope+'\n期限：'+new Date(delegation.valid_until).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})+'\nID：'+delegation.id);
       }
       if(verification.action==='admin_proxy_revoke'){
         const delegation=await revokeProxyDelegation({delegationId:payload.delegationId,actorId:i.user.id});
