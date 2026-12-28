@@ -8,12 +8,12 @@ const cleanText = (value, max, field, required = false) => {
   return text;
 };
 
-const cleanHttpsUrl = (value, field) => {
+const cleanHttpsUrl = (value, field, allowedHosts) => {
   const text = cleanText(value, 300, field);
   if (!text) return '';
   let parsed;
   try { parsed = new URL(text); } catch { throw new Error(field + 'はHTTPSのURLで入力してください。'); }
-  if (parsed.protocol !== 'https:' || parsed.username || parsed.password) {
+  if (parsed.protocol !== 'https:' || parsed.username || parsed.password || (allowedHosts && !allowedHosts.has(parsed.hostname.toLowerCase()))) {
     throw new Error(field + 'はHTTPSのURLで入力してください。');
   }
   return parsed.toString();
@@ -28,8 +28,8 @@ function normalizeFields(fields = {}) {
     hobbies: cleanText(fields.hobbies, 200, '趣味'),
     skills: cleanText(fields.skills, 200, '得意なこと'),
     bio: cleanText(fields.bio, 1000, '自己紹介'),
-    x_url: cleanHttpsUrl(fields.xUrl, 'X URL'),
-    youtube_url: cleanHttpsUrl(fields.youtubeUrl, 'YouTube URL')
+    x_url: cleanHttpsUrl(fields.xUrl, 'X URL', new Set(['x.com','www.x.com','twitter.com','www.twitter.com'])),
+    youtube_url: cleanHttpsUrl(fields.youtubeUrl, 'YouTube URL', new Set(['youtube.com','www.youtube.com','m.youtube.com','youtu.be','www.youtu.be','youtube-nocookie.com','www.youtube-nocookie.com']))
   };
 }
 
