@@ -98,11 +98,19 @@ async function runEnhancedMonitoring(){
   if(enhancedMonitoringRunning)return;
   enhancedMonitoringRunning=true;
   try{
-    const active=await query("SELECT id,summary,monitoring_until,monitoring_last_check_at,monitoring_alert_count FROM incidents WHERE status='monitoring' AND monitoring_until IS NOT NULL ORDER BY monitoring_until ASC LIMIT 20");
+    const active=await query("SELECT id,summary,monitoring_until,monitoring_last_check_at,monitoring_alert_count,monitoring_external_failure_count,monitoring_external_last_alert_at FROM incidents WHERE status='monitoring' AND monitoring_until IS NOT NULL ORDER BY monitoring_until ASC LIMIT 20");
     if(!active.rows.length)return;
     let databaseHealthy=true;
     try{await healthCheck();}catch{databaseHealthy=false;}
     const botHealthy=client.isReady();
+    let externalSiteHealthy=true;
+    if(config.publicSiteHealthUrl){
+      try{
+        const response=await fetch(config.publicSiteHealthUrl,{method:'GET',redirect:'error',signal:AbortSignal.timeout(8000)});
+        externalSiteHealthy=response.ok;
+        await response.body?.cancel().catch(()=>{});
+      }catch{externalSiteHealthy=false;}
+    }
     if(!databaseHealthy){console.error('[post-recovery monitoring] database health check failed');return;}
     for(const incident of active.rows){
       const lastCheckAt=incident.monitoring_last_check_at?new Date(incident.monitoring_last_check_at).getTime():0;
@@ -118,6 +126,24 @@ async function runEnhancedMonitoring(){
         continue;
       }
       await query("UPDATE incidents SET monitoring_last_check_at=NOW(),updated_at=NOW() WHERE id=$1 AND status='monitoring'",[incident.id]);
+      if(config.publicSiteHealthUrl){
+        if(externalSiteHealthy){
+          if(Number(incident.monitoring_external_failure_count||0)>0){
+            await query("UPDATE incidents SET monitoring_external_failure_count=0,monitoring_external_last_alert_at=NULL,updated_at=NOW() WHERE id=$1",[incident.id]);
+            await query("INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,after_state,success) VALUES(NULL,'incident.external_monitoring_recovered','incident',$1,$2::jsonb,true)",[incident.id,JSON.stringify({signal:'external_site_health_restored'})]);
+            await adminLog('✅ POST-RECOVERY MONITORING: External website health probe recovered. Incident '+incident.id+' / '+incident.summary+'。');
+          }
+        }else{
+          const failure=await query("UPDATE incidents SET monitoring_external_failure_count=monitoring_external_failure_count+1,updated_at=NOW() WHERE id=$1 RETURNING monitoring_external_failure_count,monitoring_external_last_alert_at",[incident.id]);
+          if(failure.rowCount&&failure.rows[0].monitoring_external_failure_count>=2){
+            const alert=await query("UPDATE incidents SET monitoring_external_last_alert_at=NOW() WHERE id=$1 AND (monitoring_external_last_alert_at IS NULL OR monitoring_external_last_alert_at<NOW()-INTERVAL '30 minutes') RETURNING monitoring_external_failure_count",[incident.id]);
+            if(alert.rowCount){
+              await query("INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,after_state,success) VALUES(NULL,'incident.external_monitoring_anomaly','incident',$1,$2::jsonb,true)",[incident.id,JSON.stringify({signal:'external_site_unhealthy',consecutiveFailures:alert.rows[0].monitoring_external_failure_count})]);
+              await adminLog('⚠️ POST-RECOVERY MONITORING ALERT: External website health probe failed twice consecutively. Confirm site/API status manually. Incident '+incident.id+' / '+incident.summary+'。');
+            }
+          }
+        }
+      }
       if(botHealthy && incident.monitoring_alert_count>0){
         const recovered=await query(
           "UPDATE incidents SET monitoring_last_alert_at=NULL,monitoring_alert_count=0,monitoring_until=NOW()+INTERVAL '24 hours',monitoring_last_check_at=NOW(),updated_at=NOW() WHERE id=$1 AND monitoring_alert_count>0 RETURNING id",
