@@ -89,7 +89,7 @@ async function runEnhancedMonitoring(){
       await query("UPDATE incidents SET monitoring_last_check_at=NOW(),updated_at=NOW() WHERE id=$1 AND status='monitoring'",[incident.id]);
       if(botHealthy && incident.monitoring_alert_count>0){
         const recovered=await query(
-          "UPDATE incidents SET monitoring_last_alert_at=NULL,monitoring_alert_count=0,monitoring_last_check_at=NOW(),updated_at=NOW() WHERE id=$1 AND monitoring_alert_count>0 RETURNING id",
+          "UPDATE incidents SET monitoring_last_alert_at=NULL,monitoring_alert_count=0,monitoring_until=NOW()+INTERVAL '24 hours',monitoring_last_check_at=NOW(),updated_at=NOW() WHERE id=$1 AND monitoring_alert_count>0 RETURNING id",
           [incident.id]
         );
         if(recovered.rowCount){
