@@ -13,6 +13,12 @@ export const commands = [
   new SlashCommandBuilder().setName('audit-recent').setDescription('直近の操作監査ログを確認します（管理者専用）')
     .addIntegerOption(o=>o.setName('limit').setDescription('表示件数（1〜20）').setMinValue(1).setMaxValue(20)),
   new SlashCommandBuilder().setName('panel').setDescription('おひさまゲーム部の管理パネルを開きます'),
+  new SlashCommandBuilder().setName('blog-edit').setDescription('既存記事を編集し、再承認を申請します（管理者専用）')
+    .addStringOption(o=>o.setName('post-id').setDescription('記事ID（管理パネルの一覧に表示）').setRequired(true))
+    .addStringOption(o=>o.setName('title').setDescription('新しいタイトル').setMaxLength(100).setRequired(true))
+    .addStringOption(o=>o.setName('body1').setDescription('新しい本文1/3').setMaxLength(4000).setRequired(true))
+    .addStringOption(o=>o.setName('body2').setDescription('新しい本文2/3').setMaxLength(4000))
+    .addStringOption(o=>o.setName('body3').setDescription('新しい本文3/3').setMaxLength(2000)),
   new SlashCommandBuilder().setName('blog-submit').setDescription('ブログ記事を承認申請します')
     .addStringOption(o=>o.setName('title').setDescription('タイトル（100文字以内）').setMaxLength(100).setRequired(true))
     .addStringOption(o=>o.setName('body1').setDescription('本文1/3（最大4,000文字）').setMaxLength(4000).setRequired(true))
