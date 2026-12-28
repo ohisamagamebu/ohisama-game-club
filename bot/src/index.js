@@ -496,12 +496,12 @@ client.on(Events.InteractionCreate,async i=>{
       if(!rows.length)return i.reply({content:'復旧タスクはありません。',ephemeral:true});
       const entries=rows.map(t=>{
         const progress=String(t.progress_note||'').trim();
-        return '**'+t.title+'**\\nID：'+t.id+'\\n状態：'+t.status+' / '+t.severity+'\\n期限：'+(t.due_at?new Date(t.due_at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'}):'未設定')+'\\n担当：'+(Array.isArray(t.assignees)&&t.assignees.length?t.assignees.join(', '):'未割当')+'\\n進捗：'+(progress?progress.slice(0,180)+(progress.length>180?'…':''):'未記入')+'\\n関連障害：'+(t.incident_id||'なし')+'\\n最終更新：'+(t.updated_at?new Date(t.updated_at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'}):'不明');
+        return '**'+t.title+'**\nID：'+t.id+'\n状態：'+t.status+' / '+t.severity+'\n期限：'+(t.due_at?new Date(t.due_at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'}):'未設定')+'\n担当：'+(Array.isArray(t.assignees)&&t.assignees.length?t.assignees.join(', '):'未割当')+'\n進捗：'+(progress?progress.slice(0,180)+(progress.length>180?'…':''):'未記入')+'\n関連障害：'+(t.incident_id||'なし')+'\n最終更新：'+(t.updated_at?new Date(t.updated_at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'}):'不明');
       });
       const chunks=[];
       let chunk='';
       for(const entry of entries){
-        const next=chunk?chunk+'\\n\\n'+entry:entry;
+        const next=chunk?chunk+'\n\n'+entry:entry;
         if(next.length>1800&&chunk){chunks.push(chunk);chunk=entry;}else{chunk=next;}
       }
       if(chunk)chunks.push(chunk);
