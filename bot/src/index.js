@@ -855,7 +855,7 @@ client.on(Events.InteractionCreate,async i=>{
       const bits=i.customId.split(':'),action=bits[1],postId=bits[2];
       if(!isAdmin(i.member))return i.reply({content:'管理者専用機能です。',ephemeral:true});
       if(action==='reject'){
-        const modal=new ModalBuilder().setCustomId('blog:reject-reason:'+postId).setTitle('記事の却下');
+        const modal=new ModalBuilder().setCustomId('blog:reject-reason:'+postId+':'+i.message.id).setTitle('記事の却下');
         const reason=new TextInputBuilder().setCustomId('reason').setLabel('却下理由').setStyle(TextInputStyle.Paragraph).setMaxLength(1000).setRequired(true);
         modal.addComponents(new ActionRowBuilder().addComponents(reason));return i.showModal(modal);
       }
@@ -897,6 +897,26 @@ client.on(Events.InteractionCreate,async i=>{
         await adminLog('WEBSITE MEMBER STATUS: '+member.id+' active='+member.active+' by '+i.user.id);
         return i.editReply('本人確認が完了し、公開状態を'+(member.active?'公開':'非公開')+'に変更しました。\n'+member.name+' ('+member.id+')');
       }
+      if(verification.action==='admin_blog_approve'){
+        const post=await approvePost(payload.postId,i.user.id);
+        const channel=await client.channels.fetch(payload.channelId).catch(()=>null);
+        const message=channel?.messages?.fetch?await channel.messages.fetch(payload.messageId).catch(()=>null):null;
+        if(message)await message.edit({content:post.status==='scheduled'?'承認済み・予約投稿に登録しました':'承認・公開済み',embeds:message.embeds,components:[]});
+        const author=await client.users.fetch(post.author_discord_id).catch(()=>null);
+        await author?.send(post.status==='scheduled'?'ブログ「'+post.title+'」が承認され、'+new Date(post.scheduled_at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})+' に公開予約されました！':'ブログ「'+post.title+'」が承認され、公開されました！').catch(()=>{});
+        await adminLog((post.status==='scheduled'?'BLOG SCHEDULED: ':'BLOG APPROVED: ')+post.id+' by '+i.user.id);
+        return i.editReply('本人確認が完了し、ブログを承認しました。');
+      }
+      if(verification.action==='admin_blog_reject'){
+        const post=await rejectPost(payload.postId,i.user.id,payload.reason);
+        const channel=await client.channels.fetch(payload.channelId).catch(()=>null);
+        const message=payload.messageId&&channel?.messages?.fetch?await channel.messages.fetch(payload.messageId).catch(()=>null):null;
+        if(message)await message.edit({content:'却下済み：'+payload.reason,embeds:message.embeds,components:[]});
+        const author=await client.users.fetch(post.author_discord_id).catch(()=>null);
+        await author?.send('ブログ「'+post.title+'」は却下されました。理由：'+payload.reason).catch(()=>{});
+        await adminLog('BLOG REJECTED: '+post.id+' by '+i.user.id);
+        return i.editReply('本人確認が完了し、記事を却下しました。投稿者へDMで通知しました。');
+      }
       if(verification.action==='admin_blog_unpublish'){
         const post=await unpublishPost({postId:payload.postId,actorId:i.user.id,reason:payload.reason});
         const author=await client.users.fetch(post.author_discord_id).catch(()=>null);
@@ -924,8 +944,8 @@ client.on(Events.InteractionCreate,async i=>{
     }
     if(i.isModalSubmit()&&i.customId.startsWith('blog:reject-reason:')){
       if(!isAdmin(i.member))return i.reply({content:'管理者専用機能です。',ephemeral:true});
-      const id=i.customId.split(':').at(-1),reason=i.fields.getTextInputValue('reason').trim();
-      return startAdminActionOtp(i,'blog_reject',{postId:id,reason,channelId:i.channelId,messageId:i.message?.id||null});
+      const bits=i.customId.split(':'),id=bits[2],messageId=bits[3]||null,reason=i.fields.getTextInputValue('reason').trim();
+      return startAdminActionOtp(i,'blog_reject',{postId:id,reason,channelId:i.channelId,messageId});
     }
   }catch(e){
     console.error('[interaction]',e);
