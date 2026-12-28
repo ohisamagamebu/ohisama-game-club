@@ -4,7 +4,7 @@ import {ActionRowBuilder,ButtonBuilder,ButtonStyle,Client,EmbedBuilder,Events,Ga
 import {config} from './config.js';
 import {pool,query,healthCheck} from './db.js';
 import {audit} from './services/audit.js';
-import {approvePost,editPostForReapproval,listMyDrafts,publishDueScheduledPosts,rejectPost,saveDraft,submitDraftForApproval,submitPost,updateDraft} from './services/blog.js';
+import {addDraftImage,approvePost,editPostForReapproval,listMyDrafts,publishDueScheduledPosts,rejectPost,removeDraftImage,saveDraft,submitDraftForApproval,submitPost,updateDraft} from './services/blog.js';
 import {issueOtpChallenge,invalidateOtpChallenge,verifyOtpChallenge} from './services/otp.js';
 import {grantRecoveryProxy,hasProxyPermission,listProxyDelegations,revokeProxyDelegation} from './services/delegations.js';
 
@@ -426,6 +426,22 @@ client.on(Events.InteractionCreate,async i=>{
       const body=['body1','body2','body3'].map(k=>i.options.getString(k)).filter(Boolean).join('\n\n');
       const draft=await updateDraft({postId,actorId:i.user.id,title,body});
       return i.editReply('下書きを更新しました。写真はそのまま保持されています。\nタイトル：'+draft.title+'\n下書きID：'+draft.id);
+    }
+    if(i.isChatInputCommand()&&i.commandName==='blog-draft-image-add'){
+      await i.deferReply({ephemeral:true});
+      const postId=i.options.getString('post-id',true).trim();
+      const attachment=i.options.getAttachment('photo',true);
+      const result=await addDraftImage({postId,actorId:i.user.id,attachment:{
+        url:attachment.url,contentType:attachment.contentType,size:attachment.size
+      }});
+      return i.editReply('下書きに写真を追加しました！写真：'+result.imageCount+'枚 / 番号：'+result.position+'\n最大10枚まで追加できます。');
+    }
+    if(i.isChatInputCommand()&&i.commandName==='blog-draft-image-remove'){
+      await i.deferReply({ephemeral:true});
+      const postId=i.options.getString('post-id',true).trim();
+      const position=i.options.getInteger('position',true);
+      await removeDraftImage({postId,actorId:i.user.id,position});
+      return i.editReply('下書きから写真番号 '+position+' を削除しました。');
     }
     if(i.isChatInputCommand()&&i.commandName==='blog-my-drafts'){
       const drafts=await listMyDrafts(i.user.id,20,0);
