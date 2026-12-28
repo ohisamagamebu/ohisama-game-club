@@ -17,5 +17,7 @@ export function buildPublicObjectUrl(publicBaseUrl, objectKey) {
     throw new Error('S3 object key contains an invalid path segment.');
   }
   const encodedKey = segments.map(segment => encodeURIComponent(segment)).join('/');
-  return base.href.replace(/\\/+$/, '') + '/' + encodedKey;
+  let baseHref = base.href;
+  while (baseHref.endsWith('/')) baseHref = baseHref.slice(0, -1);
+  return baseHref + '/' + encodedKey;
 }
