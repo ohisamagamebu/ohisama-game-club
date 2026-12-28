@@ -255,7 +255,7 @@ export async function addDraftImage({ postId, actorId, attachment }) {
     );
     if (!draft.rows[0]) throw new Error('自分の下書きが見つかりません。');
     const slot = await client.query(
-      "SELECT candidate AS position FROM generate_series(0,9) AS candidate WHERE NOT EXISTS (SELECT 1 FROM blog_images WHERE post_id=$1 AND position=candidate) ORDER BY candidate LIMIT 1",
+      "SELECT slots.candidate AS position FROM generate_series(0,9) AS slots(candidate) WHERE NOT EXISTS (SELECT 1 FROM blog_images WHERE post_id=$1 AND position=slots.candidate) ORDER BY slots.candidate LIMIT 1",
       [postId]
     );
     if (!slot.rows[0]) throw new Error('下書きの写真は最大10枚です。先に不要な写真を削除してください。');
