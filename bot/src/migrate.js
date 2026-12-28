@@ -8,7 +8,7 @@ import { config } from './config.js';
 const { Pool } = pg;
 const pool = new Pool({
   connectionString: config.databaseUrl,
-  ssl: config.databaseSsl ? { rejectUnauthorized: false } : false,
+  ssl: config.databaseSsl ? { rejectUnauthorized: config.databaseSslRejectUnauthorized } : false,
   max: 1,
   connectionTimeoutMillis: 10000
 });
