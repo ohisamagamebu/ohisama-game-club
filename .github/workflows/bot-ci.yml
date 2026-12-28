@@ -51,6 +51,7 @@ jobs:
           cache-dependency-path: bot/package.json
       - run: npm install
       - run: npm run check
+      - run: npm test
       - name: Apply all database migrations
         run: npm run migrate
       - name: Verify migration idempotency and checksums
