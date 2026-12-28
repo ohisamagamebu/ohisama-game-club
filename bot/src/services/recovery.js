@@ -22,6 +22,20 @@ export async function createRecoveryTask({ title, description, severity = 'norma
   return task;
 }
 
+export async function assignRecoveryTask({ taskId, assigneeId, actorId }) {
+  if (!assigneeId) throw new Error('担当者を指定してください。');
+  const result = await pool.query(
+    "UPDATE development_tasks SET assignees=jsonb_build_array($2::text),updated_at=NOW() WHERE id=$1 AND status NOT IN ('awaiting_test','verified','approved') RETURNING *",
+    [taskId, assigneeId]
+  );
+  if (!result.rows[0]) throw new Error('担当変更可能な復旧タスクが見つかりません。');
+  await pool.query(
+    "INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,after_state,success) VALUES($1,'recovery.task_assign','development_task',$2,$3::jsonb,true)",
+    [actorId, taskId, JSON.stringify({ assigneeId })]
+  );
+  return result.rows[0];
+}
+
 export async function listRecoveryTasks(limit = 10) {
   const safe = Math.max(1, Math.min(20, Number(limit) || 10));
   const result = await pool.query(
