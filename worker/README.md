@@ -30,8 +30,8 @@ tests pass.
 - Cloudinary image adapter with signed server-side uploads, strict Discord CDN host validation, MIME/magic-byte checks, 8 MB per-image limit, and cleanup on database transaction failure.
 - Blog draft creation runs in a Prisma Postgres transaction, checks the emergency-stop setting, and writes an audit record.
 - `GET /health` performs a database connectivity check when required secrets exist.
-- Cron trigger scaffold for scheduled jobs.
-- Unit tests for signatures, replay-window rejection, health configuration, public API pagination, interaction routing, admin authorization, and image validation/upload signing.
+- Cron trigger configured for five-minute scheduled publishing passes.
+- Unit tests for signatures, replay-window rejection, health configuration, public API pagination, interaction routing, admin authorization, image validation/upload signing, OTP validation, and scheduled-handler behavior.
 
 The public API routes query the existing PostgreSQL schema. The SQL migrations
 under `bot/migrations/` still need to be applied to the Prisma Postgres
@@ -59,8 +59,7 @@ usage must be monitored. The Worker does not configure billing or upgrade the
 account. Cloudinary was chosen instead of R2 because R2 activation may require
 a payment method, which conflicts with the project's no-card requirement.
 
-The Discord Bot Token will be added only when a migrated feature needs outbound
-Discord REST calls. The public key is not a Bot Token.
+The public key is not a Bot Token. Keep the Bot Token in Wrangler secrets only; never place it in repository files or browser code.
 
 ## Local checks
 
