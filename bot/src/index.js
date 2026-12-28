@@ -383,26 +383,26 @@ client.on(Events.InteractionCreate,async i=>{
       await i.deferReply({ephemeral:true});
       const incident=await createIncident({severity:i.options.getString('severity',true),summary:i.options.getString('summary',true),rootCause:i.options.getString('cause',true),impact:i.options.getString('impact',true),actorId:i.user.id});
       await adminLog('INCIDENT CREATED: '+incident.id+' by '+i.user.id);
-      return i.editReply('障害記録を作成しました。\\nID：'+incident.id+'\\n重要度：'+incident.severity+'\\n※停止時刻を記録しました。復旧タスク作成時にこのIDを関連付けてください。');
+      return i.editReply('障害記録を作成しました。\nID：'+incident.id+'\n重要度：'+incident.severity+'\n※停止時刻を記録しました。復旧タスク作成時にこのIDを関連付けてください。');
     }
     if(i.isChatInputCommand()&&i.commandName==='incident-update'){
       if(!isAdmin(i))return i.reply({content:'障害記録の更新は管理者専用です。',ephemeral:true});
       await i.deferReply({ephemeral:true});
       const incident=await updateIncident({incidentId:i.options.getString('incident-id',true),actorId:i.user.id,status:i.options.getString('status',true),rootCause:i.options.getString('cause',true),impact:i.options.getString('impact',true),prevention:i.options.getString('prevention',true)});
       await adminLog('INCIDENT UPDATED: '+incident.id+' status '+incident.status+' by '+i.user.id);
-      return i.editReply('障害記録を更新しました。\\nID：'+incident.id+'\\n状態：'+incident.status+'\\n'+(incident.recovered_at?'復旧時刻：'+new Date(incident.recovered_at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'}):''));
+      return i.editReply('障害記録を更新しました。\nID：'+incident.id+'\n状態：'+incident.status+'\n'+(incident.recovered_at?'復旧時刻：'+new Date(incident.recovered_at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'}):''));
     }
     if(i.isChatInputCommand()&&i.commandName==='incident-list'){
       if(!isAdmin(i))return i.reply({content:'障害記録の閲覧は管理者専用です。',ephemeral:true});
       const rows=await listIncidents(i.options.getInteger('limit')||10);
-      const body=rows.length?rows.map(x=>'**'+x.summary+'**\\nID：'+x.id+'\\n重要度：'+x.severity+' / 状態：'+x.status+'\\n検知：'+new Date(x.detected_at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})+'\\n停止：'+(x.stopped_at?new Date(x.stopped_at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'}):'未記録')+' / 復旧：'+(x.recovered_at?new Date(x.recovered_at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'}):'未復旧')).join('\\n\\n'):'障害記録はありません。';
+      const body=rows.length?rows.map(x=>'**'+x.summary+'**\nID：'+x.id+'\n重要度：'+x.severity+' / 状態：'+x.status+'\n検知：'+new Date(x.detected_at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})+'\n停止：'+(x.stopped_at?new Date(x.stopped_at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'}):'未記録')+' / 復旧：'+(x.recovered_at?new Date(x.recovered_at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'}):'未復旧')).join('\n\n'):'障害記録はありません。';
       return i.reply({content:body.slice(0,1900),ephemeral:true});
     }
     if(i.isChatInputCommand()&&i.commandName==='recovery-report'){
       if(!isAdmin(i))return i.reply({content:'復旧報告書の閲覧は管理者専用です。',ephemeral:true});
       await i.deferReply({ephemeral:true});
       const r=await getRecoveryReport(i.options.getString('report-id',true));
-      const body='【復旧報告書】\\n'+r.task_title+'\\n報告書ID：'+r.id+'\\n障害：'+(r.incident_summary||'未関連付け')+'\\n重要度：'+r.severity+'\\n原因：'+(r.root_cause||'未記録')+'\\n影響：'+(r.impact||'未記録')+'\\n停止：'+(r.stopped_at?new Date(r.stopped_at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'}):'未記録')+'\\n復旧：'+(r.recovered_at?new Date(r.recovered_at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'}):'未記録')+'\\n作業：'+(r.recovery_work||r.completion_report||'未記録')+'\\nテスト：'+(r.test_result||'未記録')+'\\n再発防止：'+(r.prevention||'未記録')+'\\n承認者：'+r.approved_by_discord_id;
+      const body='【復旧報告書】\n'+r.task_title+'\n報告書ID：'+r.id+'\n障害：'+(r.incident_summary||'未関連付け')+'\n重要度：'+r.severity+'\n原因：'+(r.root_cause||'未記録')+'\n影響：'+(r.impact||'未記録')+'\n停止：'+(r.stopped_at?new Date(r.stopped_at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'}):'未記録')+'\n復旧：'+(r.recovered_at?new Date(r.recovered_at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'}):'未記録')+'\n作業：'+(r.recovery_work||r.completion_report||'未記録')+'\nテスト：'+(r.test_result||'未記録')+'\n再発防止：'+(r.prevention||'未記録')+'\n承認者：'+r.approved_by_discord_id;
       return i.editReply(body.slice(0,1900));
     }
 
@@ -484,12 +484,12 @@ client.on(Events.InteractionCreate,async i=>{
       await i.deferReply({ephemeral:true});
       const result=await createManualBackup(i.user.id);
       await adminLog('DATABASE BACKUP COMPLETED: '+result.id+' size='+result.sizeBytes);
-      return i.editReply('暗号化バックアップを作成しました！\\nID：'+result.id+'\\nサイズ：'+(result.sizeBytes/1024/1024).toFixed(2)+' MB\\nSHA-256：'+result.checksum+'\\nストレージ：保存済み');
+      return i.editReply('暗号化バックアップを作成しました！\nID：'+result.id+'\nサイズ：'+(result.sizeBytes/1024/1024).toFixed(2)+' MB\nSHA-256：'+result.checksum+'\nストレージ：保存済み');
     }
     if(i.isChatInputCommand()&&i.commandName==='backup-list'){
       if(!isAdmin(i.member))return i.reply({content:'サーバー管理者・ブログ管理者専用機能です。',ephemeral:true});
       const rows=await listBackups(i.options.getInteger('limit')||10);
-      const body=rows.length?rows.map(b=>'ID：'+b.id+'\\n状態：'+b.status+' / '+b.kind+'\\nサイズ：'+(b.size_bytes===null?'—':(Number(b.size_bytes)/1024/1024).toFixed(2)+' MB')+'\\n開始：'+new Date(b.started_at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})+'\\n検証：'+(b.detail?.verified?'完了':'未実施')).join('\\n\\n'):'バックアップ履歴はありません。';
+      const body=rows.length?rows.map(b=>'ID：'+b.id+'\n状態：'+b.status+' / '+b.kind+'\nサイズ：'+(b.size_bytes===null?'—':(Number(b.size_bytes)/1024/1024).toFixed(2)+' MB')+'\n開始：'+new Date(b.started_at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})+'\n検証：'+(b.detail?.verified?'完了':'未実施')).join('\n\n'):'バックアップ履歴はありません。';
       return i.reply({content:body.slice(0,1900),ephemeral:true});
     }
     if(i.isChatInputCommand()&&i.commandName==='backup-verify'){
@@ -498,22 +498,22 @@ client.on(Events.InteractionCreate,async i=>{
       const id=i.options.getString('backup-id',true).trim();
       const result=await verifyBackup(id,i.user.id);
       await adminLog('DATABASE BACKUP VERIFIED: '+result.id);
-      return i.editReply('バックアップの検証に成功しました！\\nチェックサム一致・AES-256-GCM認証・pg_restoreアーカイブ一覧の読み取りを確認しました。\\nID：'+result.id);
+      return i.editReply('バックアップの検証に成功しました！\nチェックサム一致・AES-256-GCM認証・pg_restoreアーカイブ一覧の読み取りを確認しました。\nID：'+result.id);
     }
     if(i.isChatInputCommand()&&i.commandName==='backup-restore-preview'){
       if(!isAdmin(i.member))return i.reply({content:'サーバー管理者・ブログ管理者専用機能です。',ephemeral:true});
       await i.deferReply({ephemeral:true});
       const id=i.options.getString('backup-id',true).trim();
       const result=await previewBackupRestore(id,i.user.id);
-      const entries=result.preview.length?result.preview.map(line=>'• '+line).join('\\n'):'アーカイブ項目を確認できませんでした。';
+      const entries=result.preview.length?result.preview.map(line=>'• '+line).join('\n'):'アーカイブ項目を確認できませんでした。';
       return i.editReply(
-        '🔎 **復旧プレビュー（読み取り専用）**\\n'+
-        'ID：'+result.id+'\\n作成日時：'+new Date(result.startedAt).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})+
-        '\\nサイズ：'+(result.sizeBytes/1024/1024).toFixed(2)+' MB'+
-        '\\nSHA-256：一致\\nAES-256-GCM：認証成功'+
-        '\\nアーカイブ項目数：'+result.archiveEntries+
-        '\\n\\n**先頭のアーカイブ項目**\\n'+entries+
-        '\\n\\n⚠️ これは復旧内容の事前確認です。DBへの復元・変更は一切行っていません。'
+        '🔎 **復旧プレビュー（読み取り専用）**\n'+
+        'ID：'+result.id+'\n作成日時：'+new Date(result.startedAt).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})+
+        '\nサイズ：'+(result.sizeBytes/1024/1024).toFixed(2)+' MB'+
+        '\nSHA-256：一致\nAES-256-GCM：認証成功'+
+        '\nアーカイブ項目数：'+result.archiveEntries+
+        '\n\n**先頭のアーカイブ項目**\n'+entries+
+        '\n\n⚠️ これは復旧内容の事前確認です。DBへの復元・変更は一切行っていません。'
       );
     }
     if(i.isChatInputCommand()&&i.commandName==='panel'){
