@@ -24,7 +24,10 @@ import {
   issueOtpChallenge,
   invalidateOtpChallenge,
   verifyOtpChallenge,
-  publishDueScheduledPosts
+  publishDueScheduledPosts,
+  claimBlogReviewNotifications,
+  completeBlogReviewNotification,
+  retryBlogReviewNotification
 } from "./database.js";
 
 const MAX_CLOCK_SKEW_SECONDS = 5 * 60;
@@ -265,11 +268,12 @@ async function handleDiscordInteraction(request, env, ctx) {
         if (!review) throw new Error("REVIEW_POST_NOT_FOUND");
         try {
           await sendBlogReviewMessage(env, review);
+          await completeBlogReviewNotification(env, post.id);
           content = post.scheduledAt
             ? "予約日時付きで承認申請を送信しました！管理者の承認後、指定日時に公開されます。"
             : "承認申請を送信しました！管理者の確認後に公開されます。";
         } catch {
-          content = "承認申請は保存されましたが、管理者への通知に失敗しました。管理者へ連絡してください。";
+          content = "承認申請は保存されました。管理者への通知は自動再試行されます。";
         }
       } catch (error) {
         const message = String(error?.message || "");
@@ -692,6 +696,16 @@ export default {
   async scheduled(_event, env, ctx) {
     const task = (async () => {
       try {
+        const notifications = await claimBlogReviewNotifications(env, 10);
+        for (const notification of notifications) {
+          try {
+            const review = await getBlogReviewData(env, notification.postId);
+            if (review) await sendBlogReviewMessage(env, review);
+            await completeBlogReviewNotification(env, notification.postId);
+          } catch (error) {
+            await retryBlogReviewNotification(env, notification.postId, error).catch(() => {});
+          }
+        }
         const posts = await publishDueScheduledPosts(env, 20);
         for (const post of posts) {
           await sendUserDirectMessage(
