@@ -235,3 +235,11 @@ test("blog moderation mutations validate IDs and content before database access"
     actorId, postId: "00000000-0000-4000-8000-000000000001", title: "", body: "本文"
   }), /タイトルは1〜100文字/);
 });
+
+
+test("Cloudinary cleanup audit requires a valid administrator identity before database access", async () => {
+  const { recordBlogImageCleanupWorker } = await import("../src/database.js");
+  await assert.rejects(recordBlogImageCleanupWorker({}, {
+    actorId: "invalid", scanned: 10, candidates: 2, deleted: 1, failed: 0
+  }), /操作担当者を確認できません/);
+});
