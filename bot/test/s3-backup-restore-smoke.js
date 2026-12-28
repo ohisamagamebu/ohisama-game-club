@@ -6,6 +6,8 @@ import {
   GetObjectCommand, PutObjectCommand, S3Client
 } from '@aws-sdk/client-s3';
 import { decryptBackupFile } from '../src/services/backup-crypto.js';
+import { cleanupOrphanedBlogImages } from '../src/services/blog.js';
+import { pool } from '../src/db.js';
 
 const [encryptedPath, downloadedPath, decryptedPath, sourcePath] = process.argv.slice(2);
 if (![encryptedPath, downloadedPath, decryptedPath, sourcePath].every(Boolean)) {
@@ -26,6 +28,9 @@ const client = new S3Client({
 });
 let bucketCreated = false;
 let objectCreated = false;
+let orphanKey = null;
+let referencedKey = null;
+let cleanupPostId = null;
 try {
   await client.send(new CreateBucketCommand({ Bucket: bucket }));
   bucketCreated = true;
@@ -47,8 +52,48 @@ try {
   assert.deepEqual(await readFile(decryptedPath), await readFile(sourcePath),
     'S3-downloaded and decrypted dump must exactly match the source pg_dump');
   console.log('S3-compatible encrypted backup upload/download, checksum, AES-256-GCM authentication, and byte integrity verified.');
+
+  const inserted = await pool.query(
+    "INSERT INTO blog_posts(slug,author_discord_id,author_name,title,body_markdown,status) VALUES($1,'ci-image-cleanup','CI','Image cleanup test','CI body','draft') RETURNING id",
+    ['ci-image-cleanup-' + Date.now()]
+  );
+  cleanupPostId = inserted.rows[0].id;
+  orphanKey = 'posts/' + cleanupPostId + '/01-orphan.png';
+  referencedKey = 'posts/' + cleanupPostId + '/02-referenced.png';
+  await client.send(new PutObjectCommand({ Bucket: bucket, Key: orphanKey, Body: Buffer.from('orphan') }));
+  await client.send(new PutObjectCommand({ Bucket: bucket, Key: referencedKey, Body: Buffer.from('referenced') }));
+  await pool.query(
+    "INSERT INTO blog_images(post_id,object_key,public_url,content_type,byte_size,position) VALUES($1,$2,'https://cdn.invalid/referenced.png','image/png',10,0)",
+    [cleanupPostId, referencedKey]
+  );
+
+  const originalNow = Date.now;
+  try {
+    Date.now = () => originalNow() + 48 * 60 * 60 * 1000;
+    const preview = await cleanupOrphanedBlogImages({ execute: false, minimumAgeHours: 24 });
+    assert.equal(preview.orphanCount, 1, 'dry-run must identify only unreferenced old images');
+    assert.equal(preview.deletedCount, 0, 'dry-run must never delete objects');
+    const stillThere = await client.send(new GetObjectCommand({ Bucket: bucket, Key: orphanKey }));
+    assert.ok(stillThere.Body, 'dry-run must preserve the orphan candidate');
+    const cleanup = await cleanupOrphanedBlogImages({ actorId: 'ci-image-cleanup-admin', execute: true, minimumAgeHours: 24 });
+    assert.equal(cleanup.deletedCount, 1, 'confirmed cleanup must delete the old orphan only');
+    await assert.rejects(client.send(new GetObjectCommand({ Bucket: bucket, Key: orphanKey })));
+    const preserved = await client.send(new GetObjectCommand({ Bucket: bucket, Key: referencedKey }));
+    assert.ok(preserved.Body, 'referenced blog images must never be deleted');
+    console.log('Orphan image cleanup dry-run, age threshold, reference protection, and confirmed deletion verified.');
+  } finally {
+    Date.now = originalNow;
+  }
 } finally {
+  if (orphanKey) await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: orphanKey })).catch(() => {});
+  if (referencedKey) await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: referencedKey })).catch(() => {});
+  if (cleanupPostId) {
+    await pool.query('DELETE FROM blog_images WHERE post_id=$1',[cleanupPostId]).catch(() => {});
+    await pool.query("DELETE FROM audit_logs WHERE target_type='storage' AND target_id='blog-images'").catch(() => {});
+    await pool.query('DELETE FROM blog_posts WHERE id=$1',[cleanupPostId]).catch(() => {});
+  }
   if (objectCreated) await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key })).catch(() => {});
   if (bucketCreated) await client.send(new DeleteBucketCommand({ Bucket: bucket })).catch(() => {});
   client.destroy();
+  await pool.end();
 }
