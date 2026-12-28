@@ -5,35 +5,61 @@ const VALID_SEVERITIES = new Set(Object.keys(SEVERITY_DAYS));
 
 export async function createRecoveryTask({ title, description, severity = 'normal', assigneeId, actorId, incidentId }) {
   const cleanTitle = String(title || '').trim();
+  const cleanDescription = String(description || '').trim().slice(0,2000);
   if (!cleanTitle || cleanTitle.length > 120) throw new Error('タスク名は1〜120文字で入力してください。');
   if (!VALID_SEVERITIES.has(severity)) throw new Error('重要度が不正です。');
   if (!actorId) throw new Error('作成者を確認できません。');
-  const result = await pool.query(
-    `INSERT INTO development_tasks(title,description,status,severity,assignees,due_at,created_by_discord_id,incident_id)
-     VALUES($1,$2,'not_started',$3,$4::jsonb,NOW()+($5::int * INTERVAL '1 day'),$6,$7)
-     RETURNING *`,
-    [cleanTitle, String(description || '').trim().slice(0,2000), severity, JSON.stringify(assigneeId ? [assigneeId] : []), SEVERITY_DAYS[severity], actorId, incidentId || null]
-  );
-  const task = result.rows[0];
-  await pool.query(
-    "INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,after_state,success) VALUES($1,'recovery.task_create','development_task',$2,$3::jsonb,true)",
-    [actorId, task.id, JSON.stringify({ title: task.title, severity, assigneeId: assigneeId || null, dueAt: task.due_at })]
-  );
-  return task;
+  const db = await pool.connect();
+  try {
+    await db.query('BEGIN');
+    if (incidentId) {
+      const incident = await db.query('SELECT id,status FROM incidents WHERE id=$1 FOR SHARE', [incidentId]);
+      if (!incident.rows[0]) throw new Error('関連する障害記録が見つかりません。');
+      if (incident.rows[0].status === 'resolved') throw new Error('解決済みの障害には新しい復旧タスクを追加できません。');
+    }
+    const result = await db.query(
+      `INSERT INTO development_tasks(title,description,status,severity,assignees,due_at,created_by_discord_id,incident_id)
+       VALUES($1,$2,'not_started',$3,$4::jsonb,NOW()+($5::int * INTERVAL '1 day'),$6,$7)
+       RETURNING *`,
+      [cleanTitle, cleanDescription, severity, JSON.stringify(assigneeId ? [assigneeId] : []), SEVERITY_DAYS[severity], actorId, incidentId || null]
+    );
+    const task = result.rows[0];
+    await db.query(
+      "INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,after_state,success) VALUES($1,'recovery.task_create','development_task',$2,$3::jsonb,true)",
+      [actorId, task.id, JSON.stringify({ title: task.title, severity, assigneeId: assigneeId || null, incidentId: incidentId || null, dueAt: task.due_at })]
+    );
+    await db.query('COMMIT');
+    return task;
+  } catch (error) {
+    await db.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally { db.release(); }
 }
 
 export async function assignRecoveryTask({ taskId, assigneeId, actorId }) {
   if (!assigneeId) throw new Error('担当者を指定してください。');
-  const result = await pool.query(
-    "UPDATE development_tasks SET assignees=jsonb_build_array($2::text),updated_at=NOW() WHERE id=$1 AND status NOT IN ('awaiting_test','verified','approved') RETURNING *",
-    [taskId, assigneeId]
-  );
-  if (!result.rows[0]) throw new Error('担当変更可能な復旧タスクが見つかりません。');
-  await pool.query(
-    "INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,after_state,success) VALUES($1,'recovery.task_assign','development_task',$2,$3::jsonb,true)",
-    [actorId, taskId, JSON.stringify({ assigneeId })]
-  );
-  return result.rows[0];
+  if (!actorId) throw new Error('操作担当者を確認できません。');
+  const db = await pool.connect();
+  try {
+    await db.query('BEGIN');
+    const found = await db.query('SELECT id,status,assignees FROM development_tasks WHERE id=$1 FOR UPDATE', [taskId]);
+    const task = found.rows[0];
+    if (!task || ['awaiting_test','verified','approved'].includes(task.status)) throw new Error('担当変更可能な復旧タスクが見つかりません。');
+    const beforeAssignees = Array.isArray(task.assignees) ? task.assignees : [];
+    const result = await db.query(
+      'UPDATE development_tasks SET assignees=jsonb_build_array($2::text),updated_at=NOW() WHERE id=$1 RETURNING *',
+      [taskId, assigneeId]
+    );
+    await db.query(
+      "INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,before_state,after_state,success) VALUES($1,'recovery.task_assign','development_task',$2,$3::jsonb,$4::jsonb,true)",
+      [actorId, taskId, JSON.stringify({ assignees: beforeAssignees }), JSON.stringify({ assignees: [assigneeId] })]
+    );
+    await db.query('COMMIT');
+    return result.rows[0];
+  } catch (error) {
+    await db.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally { db.release(); }
 }
 
 export async function listRecoveryTasks(limit = 10) {
