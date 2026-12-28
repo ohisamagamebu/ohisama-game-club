@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { uploadDiscordImage } from "../src/storage.js";
+import { uploadDiscordImage, listOrphanedCloudinaryImages } from "../src/storage.js";
 
 const cloudinaryEnv = {
   CLOUDINARY_CLOUD_NAME: "demo",
@@ -61,4 +61,30 @@ test("Cloudinary image adapter validates bytes and uploads signed image assets",
   assert.equal(result.position, 0);
   assert.match(result.key, /^ohisama-blog\//);
   assert.match(result.url, /^https:\/\/res\.cloudinary\.com\/demo\/image\/upload\//);
+});
+
+
+test("Cloudinary orphan scan uses authenticated prefix pagination and preserves referenced or recent images", async () => {
+  let requested;
+  const env = {
+    ...cloudinaryEnv,
+    IMAGE_FETCH: async (url, options) => {
+      requested = { url: new URL(url), options };
+      return Response.json({
+        resources: [
+          { public_id: "ohisama-blog/old-orphan", created_at: "2026-01-01T00:00:00Z", bytes: 1024 },
+          { public_id: "ohisama-blog/referenced", created_at: "2026-01-01T00:00:00Z", bytes: 512 },
+          { public_id: "ohisama-blog/recent", created_at: new Date().toISOString(), bytes: 256 },
+          { public_id: "other-prefix/image", created_at: "2026-01-01T00:00:00Z", bytes: 128 }
+        ]
+      });
+    }
+  };
+  const result = await listOrphanedCloudinaryImages(env, ["ohisama-blog/referenced"], 7);
+  assert.equal(requested.url.searchParams.get("prefix"), "ohisama-blog/");
+  assert.equal(requested.url.searchParams.get("max_results"), "500");
+  assert.match(requested.options.headers.Authorization, /^Basic /);
+  assert.deepEqual(result.candidates.map(asset => asset.publicId), ["ohisama-blog/old-orphan"]);
+  assert.equal(result.truncated, false);
+  assert.equal(result.minimumAgeDays, 7);
 });
