@@ -218,8 +218,8 @@ async function startEmergencyReleaseOtp(interaction,requestId,decision){
     action:'emergency_release_'+decision,
     payload:{requestId,decision,channelId:interaction.channelId,messageId:interaction.message.id}
   });
-  const user=await client.users.fetch(interaction.user.id);
   try{
+    const user=await client.users.fetch(interaction.user.id);
     await user.send('おひさまゲーム部 管理操作の本人確認コードです。\n\n確認コード：'+challenge.code+'\n有効期限：5分\nこのコードは誰にも共有しないでください。');
   }catch{
     await invalidateOtpChallenge(challenge.id,interaction.user.id);
