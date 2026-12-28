@@ -4,7 +4,7 @@ import {ActionRowBuilder,ButtonBuilder,ButtonStyle,Client,EmbedBuilder,Events,Ga
 import {config} from './config.js';
 import {pool,query,healthCheck} from './db.js';
 import {audit} from './services/audit.js';
-import {addDraftImage,approvePost,editPostForReapproval,listMyDrafts,publishDueScheduledPosts,rejectPost,removeDraftImage,saveDraft,submitDraftForApproval,submitPost,updateDraft} from './services/blog.js';
+import {addDraftImage,approvePost,editPostForReapproval,listMyDrafts,publishDueScheduledPosts,rejectPost,removeDraftImage,replaceDraftImage,saveDraft,submitDraftForApproval,submitPost,updateDraft} from './services/blog.js';
 import {issueOtpChallenge,invalidateOtpChallenge,verifyOtpChallenge} from './services/otp.js';
 import {grantRecoveryProxy,hasProxyPermission,listProxyDelegations,revokeProxyDelegation} from './services/delegations.js';
 
@@ -435,6 +435,16 @@ client.on(Events.InteractionCreate,async i=>{
         url:attachment.url,contentType:attachment.contentType,size:attachment.size
       }});
       return i.editReply('下書きに写真を追加しました！写真：'+result.imageCount+'枚 / 番号：'+result.position+'\n最大10枚まで追加できます。');
+    }
+    if(i.isChatInputCommand()&&i.commandName==='blog-draft-image-replace'){
+      await i.deferReply({ephemeral:true});
+      const postId=i.options.getString('post-id',true).trim();
+      const position=i.options.getInteger('position',true);
+      const attachment=i.options.getAttachment('photo',true);
+      await replaceDraftImage({postId,actorId:i.user.id,position,attachment:{
+        url:attachment.url,contentType:attachment.contentType,size:attachment.size
+      }});
+      return i.editReply('下書きの写真番号 '+position+' を差し替えました。');
     }
     if(i.isChatInputCommand()&&i.commandName==='blog-draft-image-remove'){
       await i.deferReply({ephemeral:true});
