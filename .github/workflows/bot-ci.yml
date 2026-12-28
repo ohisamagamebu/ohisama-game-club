@@ -57,13 +57,15 @@ jobs:
         run: npm run migrate
       - name: Verify migration idempotency and checksums
         run: npm run migrate
-      - name: Exercise pg_dump and isolated pg_restore round trip with PostgreSQL 16 client
+      - name: Exercise encrypted pg_dump and isolated pg_restore round trip with PostgreSQL 16
         run: |
           docker run --rm --network host -e PGPASSWORD=postgres -v "${RUNNER_TEMP}:/backup" postgres:16 bash -euc '
             createdb -h 127.0.0.1 -U postgres ohisama_restore_source
             psql -h 127.0.0.1 -U postgres -d ohisama_restore_source -v ON_ERROR_STOP=1 -c "CREATE TABLE restore_smoke(id integer PRIMARY KEY, payload text NOT NULL)" -c "INSERT INTO restore_smoke VALUES (42, chr(98)||chr(97)||chr(99)||chr(107)||chr(117)||chr(112)||chr(45)||chr(115)||chr(109)||chr(111)||chr(107)||chr(101)||chr(45)||chr(111)||chr(107))"
             pg_dump -h 127.0.0.1 -U postgres -d ohisama_restore_source --format=custom --no-owner --no-acl --file=/backup/ohisama-restore-smoke.dump
-            node test/backup-restore-smoke.js /backup/ohisama-restore-smoke.dump /backup/ohisama-payload.enc /backup/ohisama-encrypted.dump /backup/ohisama-decrypted.dump
+          '
+          node test/backup-restore-smoke.js "${RUNNER_TEMP}/ohisama-restore-smoke.dump" "${RUNNER_TEMP}/ohisama-payload.enc" "${RUNNER_TEMP}/ohisama-encrypted.dump" "${RUNNER_TEMP}/ohisama-decrypted.dump"
+          docker run --rm --network host -e PGPASSWORD=postgres -v "${RUNNER_TEMP}:/backup" postgres:16 bash -euc '
             createdb -h 127.0.0.1 -U postgres ohisama_restore_target
             pg_restore -h 127.0.0.1 -U postgres -d ohisama_restore_target --no-owner --no-acl /backup/ohisama-decrypted.dump
             test "$(psql -h 127.0.0.1 -U postgres -d ohisama_restore_target -Atc "SELECT payload FROM restore_smoke WHERE id=42")" = "backup-smoke-ok"
