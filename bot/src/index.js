@@ -376,7 +376,7 @@ client.on(Events.InteractionCreate,async i=>{
       await i.deferReply({ephemeral:true});
       const postId=i.options.getString('post-id',true).trim();
       const title=i.options.getString('title',true).trim();
-      const body=['body1','body2','body3'].map(k=>i.options.getString(k)).filter(Boolean).join('\\n\\n');
+      const body=['body1','body2','body3'].map(k=>i.options.getString(k)).filter(Boolean).join('\n\n');
       const post=await editPostForReapproval({postId,actorId:i.user.id,title,body});
       await sendReview(i,post);
       const author=await client.users.fetch(post.author_discord_id).catch(()=>null);
