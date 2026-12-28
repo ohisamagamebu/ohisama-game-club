@@ -1,0 +1,77 @@
+# Prisma Postgres backup and recovery runbook
+
+This runbook is designed for the project's no-credit-card requirement. It does not
+use Cloudflare R2, an S3 account, a paid container host, or a home computer.
+
+## What is protected
+
+- A scheduled GitHub Actions workflow creates a PostgreSQL 17 custom-format dump
+  every day at 03:17 UTC, and can also be started manually.
+- The dump is encrypted before it leaves the ephemeral GitHub Actions runner
+  with AES-256-GCM. The workflow uploads only the encrypted archive and SHA-256
+  checksum as a GitHub Actions artifact.
+- Artifacts are configured for 30-day retention. Actual availability is subject
+  to the repository's GitHub Actions artifact-storage quota and GitHub retention
+  policies. This is a rolling operational copy, not a permanent archive.
+- The encryption key is stored only as a GitHub Actions secret. Losing the key
+  makes encrypted artifacts unrecoverable.
+
+## Required GitHub Actions secrets
+
+In the repository Settings -> Secrets and variables -> Actions, add:
+
+- PRISMA_DATABASE_URL: Prisma Postgres direct connection string. Do not use a
+  pooled URL. Keep the URL private.
+- BACKUP_ENCRYPTION_KEY: 32 random bytes represented as exactly 64 hex
+  characters. Generate it in a trusted password manager or secret generator;
+  store a separate offline copy in a password manager. Never commit it.
+
+The workflow fails closed if either secret is missing or the key format is wrong.
+It does not print either secret.
+
+## Run and verify a backup
+
+1. Open Actions -> Prisma Postgres encrypted backup.
+2. Choose Run workflow.
+3. Wait for the job to finish successfully.
+4. Confirm the artifact named prisma-postgres-encrypted-backup-<run id> exists.
+5. Download the artifact and keep the .enc file and .sha256 file together.
+
+The scheduled workflow runs daily. A successful run verifies the AES-GCM
+authentication tag and asks PostgreSQL 17 pg_restore --list to parse the
+decrypted archive before uploading the encrypted artifact. This proves the
+archive is structurally readable; it does not prove a full database restore.
+
+## Recovery after accidental data loss
+
+Prisma Postgres Free includes point-in-time recovery for the previous 12 hours.
+It restores to a new database, not over the existing database. The newest
+available recovery point is at least 10 minutes behind the current time. Use
+the Prisma Console's Point in time workflow to restore into a new database,
+inspect the recovered records, and only then decide whether to copy selected
+records or switch an application connection string. Never point the live Worker
+at the recovered database until the recovered data and schema have been checked.
+
+For incidents older than the Free plan's PITR window, use a retained encrypted
+GitHub Actions artifact. Decrypt and inspect it in a trusted, isolated
+PostgreSQL 17 environment. Restore into a new, empty recovery database first;
+do not run a destructive restore against the active production database.
+Reconcile external image objects separately: a PostgreSQL dump contains image
+metadata and URLs, not the image bytes held by Cloudinary.
+
+## Limits and honest guarantees
+
+- Prisma Postgres Free currently provides 12 hours of PITR and no daily managed
+  snapshots. GitHub Actions artifacts provide the additional 30-day rolling
+  encrypted copy, subject to artifact storage quota and retention policy.
+- The workflow does not automatically restore or change production connection
+  strings. This is intentional protection against accidental data loss.
+- The workflow needs the two secrets above and a successful direct database
+  connection. It has not been run against the user's live Prisma database until
+  those secrets are configured.
+- A passing archive verification is not a full disaster-recovery drill. Before
+  production launch, perform a supervised restore into a separate database and
+  validate representative rows, constraints, indexes, migrations, and the
+  website/Discord read-write flows.
+- Cloudinary image files are external to PostgreSQL and require a separate
+  object-retention/recovery policy.
