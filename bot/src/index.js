@@ -7,6 +7,7 @@ import {audit} from './services/audit.js';
 import {addDraftImage,approvePost,editPostForReapproval,listMyDrafts,publishDueScheduledPosts,rejectPost,removeDraftImage,replaceDraftImage,saveDraft,submitDraftForApproval,submitPost,updateDraft} from './services/blog.js';
 import {issueOtpChallenge,invalidateOtpChallenge,verifyOtpChallenge} from './services/otp.js';
 import {grantRecoveryProxy,hasProxyPermission,listProxyDelegations,revokeProxyDelegation} from './services/delegations.js';
+import {createManualBackup,listBackups,verifyBackup} from './services/backups.js';
 
 const client=new Client({intents:[GatewayIntentBits.Guilds,GatewayIntentBits.GuildMembers]});
 const app=express();
@@ -391,6 +392,27 @@ client.on(Events.InteractionCreate,async i=>{
         return at+' | '+row.action+' | actor '+(row.actor_discord_id||'system')+' | '+(row.target_type||'-')+':'+(row.target_id||'-');
       });
       return i.reply({content:'📋 直近の監査ログ\n'+(lines.join('\n')||'ログはありません。').slice(0,1850),ephemeral:true});
+    }
+    if(i.isChatInputCommand()&&i.commandName==='backup-run'){
+      if(!isAdmin(i.member))return i.reply({content:'サーバー管理者・ブログ管理者専用機能です。',ephemeral:true});
+      await i.deferReply({ephemeral:true});
+      const result=await createManualBackup(i.user.id);
+      await adminLog('DATABASE BACKUP COMPLETED: '+result.id+' size='+result.sizeBytes);
+      return i.editReply('暗号化バックアップを作成しました！\\nID：'+result.id+'\\nサイズ：'+(result.sizeBytes/1024/1024).toFixed(2)+' MB\\nSHA-256：'+result.checksum+'\\nストレージ：保存済み');
+    }
+    if(i.isChatInputCommand()&&i.commandName==='backup-list'){
+      if(!isAdmin(i.member))return i.reply({content:'サーバー管理者・ブログ管理者専用機能です。',ephemeral:true});
+      const rows=await listBackups(i.options.getInteger('limit')||10);
+      const body=rows.length?rows.map(b=>'ID：'+b.id+'\\n状態：'+b.status+' / '+b.kind+'\\nサイズ：'+(b.size_bytes===null?'—':(Number(b.size_bytes)/1024/1024).toFixed(2)+' MB')+'\\n開始：'+new Date(b.started_at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})+'\\n検証：'+(b.detail?.verified?'完了':'未実施')).join('\\n\\n'):'バックアップ履歴はありません。';
+      return i.reply({content:body.slice(0,1900),ephemeral:true});
+    }
+    if(i.isChatInputCommand()&&i.commandName==='backup-verify'){
+      if(!isAdmin(i.member))return i.reply({content:'サーバー管理者・ブログ管理者専用機能です。',ephemeral:true});
+      await i.deferReply({ephemeral:true});
+      const id=i.options.getString('backup-id',true).trim();
+      const result=await verifyBackup(id,i.user.id);
+      await adminLog('DATABASE BACKUP VERIFIED: '+result.id);
+      return i.editReply('バックアップの検証に成功しました！\\nチェックサム一致・AES-256-GCM認証・pg_restoreアーカイブ一覧の読み取りを確認しました。\\nID：'+result.id);
     }
     if(i.isChatInputCommand()&&i.commandName==='panel'){
       if(!isAdmin(i))return i.reply({content:'管理者専用機能です。',ephemeral:true});
