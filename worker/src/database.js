@@ -875,3 +875,352 @@ export async function publishDueScheduledPosts(env, batchSize = 20) {
     return published;
   });
 }
+
+
+const RECOVERY_SEVERITY_DAYS = { urgent: 1, important: 3, normal: 7, minor: 30 };
+
+function assertDiscordId(value, label = "Discordユーザー") {
+  if (typeof value !== "string" || !/^\\d{5,25}$/.test(value)) throw new Error(label + "を確認できません。");
+}
+
+function assertTaskId(value) {
+  if (typeof value !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)) {
+    throw new Error("タスクIDの形式が正しくありません。");
+  }
+}
+
+function assertIncidentId(value) {
+  if (typeof value !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)) {
+    throw new Error("障害IDの形式が正しくありません。");
+  }
+}
+
+export async function createRecoveryTaskWorker(env, input) {
+  const title = String(input?.title || "").trim();
+  const description = String(input?.description || "").trim().slice(0, 2000);
+  const severity = input?.severity || "normal";
+  const actorId = String(input?.actorId || "");
+  const assigneeId = input?.assigneeId ? String(input.assigneeId) : null;
+  const incidentId = input?.incidentId ? String(input.incidentId) : null;
+  assertDiscordId(actorId, "作成者");
+  if (assigneeId) assertDiscordId(assigneeId, "担当者");
+  if (!title || title.length > 120) throw new Error("タスク名は1〜120文字で入力してください。");
+  if (!Object.hasOwn(RECOVERY_SEVERITY_DAYS, severity)) throw new Error("重要度が不正です。");
+  if (incidentId) assertIncidentId(incidentId);
+  const db = database(env);
+  return db.transaction(async tx => {
+    if (incidentId) {
+      const incident = await tx.sql`SELECT id,status FROM incidents WHERE id=${incidentId}::uuid FOR SHARE`.collect();
+      if (!incident[0]) throw new Error("関連する障害記録が見つかりません。");
+      if (incident[0].status === "resolved") throw new Error("解決済みの障害には新しい復旧タスクを追加できません。");
+    }
+    const rows = await tx.sql`
+      INSERT INTO development_tasks
+        (title,description,status,severity,assignees,due_at,created_by_discord_id,incident_id)
+      VALUES
+        (${title},${description},"not_started",${severity},
+         ${JSON.stringify(assigneeId ? [assigneeId] : [])}::jsonb,
+         NOW() + (${RECOVERY_SEVERITY_DAYS[severity]}::int * INTERVAL '1 day'),
+         ${actorId},${incidentId}::uuid)
+      RETURNING id,title,status,severity,assignees,due_at,incident_id
+    `.collect();
+    const task = rows[0];
+    if (assigneeId) {
+      await tx.sql.exec`
+        INSERT INTO recovery_task_assignment_history
+          (task_id,previous_assignees,new_assignees,actor_discord_id,event_type)
+        VALUES (${task.id}::uuid,'[]'::jsonb,${JSON.stringify([assigneeId])}::jsonb,${actorId},"created")
+      `;
+    }
+    await tx.sql.exec`
+      INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,after_state,success)
+      VALUES (${actorId},"recovery.task_create","development_task",${task.id},
+        ${JSON.stringify({title,severity,assigneeId,incidentId,dueAt:task.due_at})}::jsonb,true)
+    `;
+    return task;
+  });
+}
+
+export async function assignRecoveryTaskWorker(env, input) {
+  const taskId = String(input?.taskId || "");
+  const actorId = String(input?.actorId || "");
+  const assigneeId = String(input?.assigneeId || "");
+  assertTaskId(taskId); assertDiscordId(actorId, "操作担当者"); assertDiscordId(assigneeId, "担当者");
+  const db = database(env);
+  return db.transaction(async tx => {
+    const rows = await tx.sql`SELECT id,status,assignees FROM development_tasks WHERE id=${taskId}::uuid FOR UPDATE`.collect();
+    const task = rows[0];
+    if (!task || ["awaiting_test","verified","approved"].includes(task.status)) throw new Error("担当変更可能な復旧タスクが見つかりません。");
+    const before = Array.isArray(task.assignees) ? task.assignees : [];
+    if (before.length === 1 && before[0] === assigneeId) return task;
+    const updated = await tx.sql`
+      UPDATE development_tasks SET assignees=${JSON.stringify([assigneeId])}::jsonb,updated_at=NOW()
+      WHERE id=${taskId}::uuid
+      RETURNING id,title,status,severity,assignees,due_at
+    `.collect();
+    await tx.sql.exec`
+      INSERT INTO recovery_task_assignment_history(task_id,previous_assignees,new_assignees,actor_discord_id,event_type)
+      VALUES (${taskId}::uuid,${JSON.stringify(before)}::jsonb,${JSON.stringify([assigneeId])}::jsonb,${actorId},"assignment")
+    `;
+    await tx.sql.exec`
+      INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,before_state,after_state,success)
+      VALUES (${actorId},"recovery.task_assign","development_task",${taskId},
+        ${JSON.stringify({assignees:before})}::jsonb,${JSON.stringify({assignees:[assigneeId]})}::jsonb,true)
+    `;
+    return updated[0];
+  });
+}
+
+export async function listRecoveryTasksWorker(env, limit = 10) {
+  const safe = Math.max(1, Math.min(15, Number(limit) || 10));
+  return database(env).sql`
+    SELECT id,title,status,severity,assignees,due_at,incident_id,progress_note,
+           created_by_discord_id,completed_by_discord_id,tested_by_discord_id,
+           final_approved_by_discord_id,updated_at
+    FROM development_tasks
+    ORDER BY CASE status WHEN 'approved' THEN 2 WHEN 'verified' THEN 1 ELSE 0 END,
+      due_at ASC NULLS LAST,created_at DESC
+    LIMIT ${safe}
+  `.collect();
+}
+
+export async function listRecoveryTaskHistoryWorker(env, taskId, limit = 20) {
+  assertTaskId(taskId);
+  const safe = Math.max(1, Math.min(20, Number(limit) || 20));
+  const db = database(env);
+  const tasks = await db.sql`SELECT id,title FROM development_tasks WHERE id=${taskId}::uuid`.collect();
+  if (!tasks[0]) throw new Error("復旧タスクが見つかりません。");
+  const history = await db.sql`
+    SELECT id,previous_assignees,new_assignees,actor_discord_id,event_type,created_at
+    FROM recovery_task_assignment_history
+    WHERE task_id=${taskId}::uuid
+    ORDER BY created_at DESC,id DESC LIMIT ${safe}
+  `.collect();
+  return {task:tasks[0],history};
+}
+
+export async function updateRecoveryTaskWorker(env, input) {
+  const taskId=String(input?.taskId||""), actorId=String(input?.actorId||"");
+  const status=String(input?.status||""), progress=String(input?.progress||"").trim().slice(0,2000);
+  assertTaskId(taskId); assertDiscordId(actorId);
+  if (!["not_started","in_progress","blocked"].includes(status)) throw new Error("更新できる状態は未着手・作業中・保留です。");
+  const db=database(env);
+  return db.transaction(async tx=>{
+    const found=await tx.sql`SELECT * FROM development_tasks WHERE id=${taskId}::uuid FOR UPDATE`.collect();
+    const task=found[0];
+    if(!task) throw new Error("復旧タスクが見つかりません。");
+    if(!Array.isArray(task.assignees)||!task.assignees.includes(actorId)) throw new Error("タスク担当者のみ進捗を更新できます。");
+    if(["awaiting_test","verified","approved"].includes(task.status)) throw new Error("完了報告後のタスクは進捗変更できません。");
+    const updated=await tx.sql`
+      UPDATE development_tasks SET status=${status},
+        progress_note=CASE WHEN ${progress}='' THEN progress_note ELSE ${progress} END,updated_at=NOW()
+      WHERE id=${taskId}::uuid RETURNING id,title,status,progress_note
+    `.collect();
+    await tx.sql.exec`
+      INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,before_state,after_state,success)
+      VALUES (${actorId},"recovery.task_update","development_task",${taskId},
+        ${JSON.stringify({status:task.status})}::jsonb,${JSON.stringify({status,progress})}::jsonb,true)
+    `;
+    return updated[0];
+  });
+}
+
+export async function completeRecoveryTaskWorker(env, input) {
+  const taskId=String(input?.taskId||""), actorId=String(input?.actorId||""), report=String(input?.report||"").trim();
+  assertTaskId(taskId); assertDiscordId(actorId);
+  if(!report||report.length>3000) throw new Error("完了報告は1〜3,000文字で入力してください。");
+  const db=database(env);
+  return db.transaction(async tx=>{
+    const found=await tx.sql`SELECT * FROM development_tasks WHERE id=${taskId}::uuid FOR UPDATE`.collect();
+    const task=found[0];
+    if(!task) throw new Error("復旧タスクが見つかりません。");
+    if(!Array.isArray(task.assignees)||!task.assignees.includes(actorId)) throw new Error("タスク担当者のみ完了報告できます。");
+    if(!["in_progress","blocked"].includes(task.status)) throw new Error("作業中または保留中のタスクのみ完了報告できます。");
+    const updated=await tx.sql`
+      UPDATE development_tasks SET status='awaiting_test',completed_by_discord_id=${actorId},
+        completion_report=${report},completed_at=NOW(),updated_at=NOW()
+      WHERE id=${taskId}::uuid RETURNING id,title,status
+    `.collect();
+    await tx.sql.exec`
+      INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,after_state,success)
+      VALUES (${actorId},"recovery.task_complete","development_task",${taskId},
+        ${JSON.stringify({report,status:"awaiting_test"})}::jsonb,true)
+    `;
+    return updated[0];
+  });
+}
+
+export async function testRecoveryTaskWorker(env, input) {
+  const taskId=String(input?.taskId||""), actorId=String(input?.actorId||"");
+  const passed=input?.passed===true, resultText=String(input?.resultText||"").trim();
+  assertTaskId(taskId); assertDiscordId(actorId);
+  if(!resultText||resultText.length>2000) throw new Error("テスト結果は1〜2,000文字で入力してください。");
+  const db=database(env);
+  return db.transaction(async tx=>{
+    const found=await tx.sql`SELECT * FROM development_tasks WHERE id=${taskId}::uuid FOR UPDATE`.collect();
+    const task=found[0];
+    if(!task||task.status!=="awaiting_test") throw new Error("第三者テスト待ちのタスクが見つかりません。");
+    if(task.completed_by_discord_id===actorId) throw new Error("完了報告者本人はテストできません。別の担当者が実施してください。");
+    const status=passed?"verified":"in_progress";
+    const updated=await tx.sql`
+      UPDATE development_tasks SET status=${status},tested_by_discord_id=${actorId},
+        test_result=${resultText},updated_at=NOW()
+      WHERE id=${taskId}::uuid RETURNING id,title,status
+    `.collect();
+    await tx.sql.exec`
+      INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,after_state,success)
+      VALUES (${actorId},"recovery.task_test","development_task",${taskId},
+        ${JSON.stringify({passed,result:resultText,status})}::jsonb,true)
+    `;
+    return updated[0];
+  });
+}
+
+export async function approveRecoveryTaskWorker(env, input) {
+  const taskId=String(input?.taskId||""), actorId=String(input?.actorId||"");
+  assertTaskId(taskId); assertDiscordId(actorId);
+  const db=database(env);
+  return db.transaction(async tx=>{
+    const rows=await tx.sql`
+      SELECT t.*,i.summary AS incident_summary,i.status AS incident_status,
+        i.root_cause,i.impact,i.stopped_at,i.recovered_at,i.prevention
+      FROM development_tasks t LEFT JOIN incidents i ON i.id=t.incident_id
+      WHERE t.id=${taskId}::uuid FOR UPDATE OF t
+    `.collect();
+    const task=rows[0];
+    if(!task||task.status!=="verified") throw new Error("第三者テスト合格済みのタスクだけ最終承認できます。");
+    if(task.incident_id && (!["monitoring","resolved"].includes(task.incident_status) ||
+      !task.root_cause || !task.impact || !task.stopped_at || !task.recovered_at || !task.prevention)) {
+      throw new Error("関連障害の原因・影響・停止/復旧時刻・再発防止策を記録し、障害状態を監視中または解決済みにしてから最終承認してください。");
+    }
+    if([task.created_by_discord_id,task.completed_by_discord_id,task.tested_by_discord_id].includes(actorId)) {
+      throw new Error("作成者・作業完了者・テスト担当者は最終承認できません。別の管理者が承認してください。");
+    }
+    const approved=await tx.sql`
+      UPDATE development_tasks SET status='approved',final_approved_by_discord_id=${actorId},
+        final_approved_at=NOW(),updated_at=NOW()
+      WHERE id=${taskId}::uuid RETURNING *
+    `.collect();
+    const updated=approved[0];
+    await tx.sql.exec`
+      INSERT INTO recovery_reports
+        (task_id,incident_id,title,severity,summary,completion_report,test_result,
+         created_by_discord_id,completed_by_discord_id,tested_by_discord_id,approved_by_discord_id,
+         root_cause,impact,stopped_at,recovered_at,prevention,recovery_work)
+      VALUES
+        (${taskId}::uuid,${task.incident_id}::uuid,${updated.title},${updated.severity},
+         ${task.incident_summary||updated.description||""},${updated.completion_report||""},
+         ${updated.test_result||""},${updated.created_by_discord_id},${updated.completed_by_discord_id},
+         ${updated.tested_by_discord_id},${actorId},${task.root_cause},${task.impact},
+         ${task.stopped_at},${task.recovered_at},${task.prevention},${updated.completion_report||""})
+    `;
+    await tx.sql.exec`
+      INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,after_state,success)
+      VALUES (${actorId},"recovery.task_approve","development_task",${taskId},
+        '{"status":"approved","reportCreated":true}'::jsonb,true)
+    `;
+    return updated;
+  });
+}
+
+export async function createIncidentWorker(env, input) {
+  const actorId=String(input?.actorId||""), severity=String(input?.severity||"");
+  const summary=String(input?.summary||"").trim(), cause=String(input?.rootCause||"").trim(), impact=String(input?.impact||"").trim();
+  assertDiscordId(actorId);
+  if(!["critical","high","medium","low"].includes(severity)) throw new Error("障害重要度が不正です。");
+  if(!summary||summary.length>200||!cause||cause.length>2000||!impact||impact.length>2000) {
+    throw new Error("概要（200文字以内）・原因・影響範囲（各2,000文字以内）を入力してください。");
+  }
+  const db=database(env);
+  return db.transaction(async tx=>{
+    const rows=await tx.sql`
+      INSERT INTO incidents(severity,status,summary,root_cause,impact,created_by_discord_id,details)
+      VALUES (${severity},"open",${summary},${cause},${impact},${actorId},
+        ${JSON.stringify({rootCause:cause,impact})}::jsonb)
+      RETURNING id,severity,status,summary,detected_at
+    `.collect();
+    const incident=rows[0];
+    await tx.sql.exec`
+      INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,after_state,success)
+      VALUES (${actorId},"incident.create","incident",${incident.id},
+        ${JSON.stringify({severity,summary})}::jsonb,true)
+    `;
+    return incident;
+  });
+}
+
+export async function updateIncidentWorker(env, input) {
+  const actorId=String(input?.actorId||""), incidentId=String(input?.incidentId||"");
+  const status=String(input?.status||"");
+  const cause=String(input?.rootCause||"").trim(), impact=String(input?.impact||"").trim(), prevention=String(input?.prevention||"").trim();
+  assertDiscordId(actorId); assertIncidentId(incidentId);
+  if(!["open","monitoring","resolved"].includes(status)) throw new Error("障害状態が不正です。");
+  if(!cause||cause.length>2000||!impact||impact.length>2000||!prevention||prevention.length>2000) {
+    throw new Error("原因・影響範囲・再発防止策を各2,000文字以内で入力してください。");
+  }
+  let stoppedAt=null;
+  if(input?.stoppedAt) {
+    const value=String(input.stoppedAt);
+    if(!/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(?::[0-9]{2}(?:\\.[0-9]{1,3})?)?(?:Z|[+-][0-9]{2}:[0-9]{2})$/.test(value)||!Number.isFinite(Date.parse(value))) {
+      throw new Error("停止時刻はタイムゾーン付きISO 8601形式で入力してください。");
+    }
+    stoppedAt=new Date(value).toISOString();
+    if(Date.parse(stoppedAt)>Date.now()) throw new Error("停止時刻に未来の日時は指定できません。");
+  }
+  const db=database(env);
+  return db.transaction(async tx=>{
+    const found=await tx.sql`SELECT * FROM incidents WHERE id=${incidentId}::uuid FOR UPDATE`.collect();
+    const before=found[0];
+    if(!before) throw new Error("障害記録が見つかりません。");
+    if(before.monitoring_until&&new Date(before.monitoring_until).getTime()>Date.now()&&status!=="monitoring") {
+      throw new Error("24時間の強化監視期間中は監視状態を変更できません。");
+    }
+    if(status==="resolved"&&!(stoppedAt||before.stopped_at)) throw new Error("解決済みにする前に実際の停止時刻を記録してください。");
+    if(status==="resolved"&&!["monitoring","resolved"].includes(before.status)) throw new Error("障害を解決済みにする前に監視中へ移行し、24時間の強化監視を完了してください。");
+    if(status==="resolved"&&before.status==="monitoring"&&(!before.monitoring_until||new Date(before.monitoring_until).getTime()>Date.now())) {
+      throw new Error("24時間の強化監視期間中、または監視期限未設定のため手動で解決済みにできません。監視完了後に再度確認してください。");
+    }
+    const rows=await tx.sql`
+      UPDATE incidents SET status=${status},root_cause=${cause},impact=${impact},prevention=${prevention},
+        stopped_at=COALESCE(${stoppedAt}::timestamptz,stopped_at),
+        recovered_at=CASE WHEN ${status} IN ('monitoring','resolved') THEN COALESCE(recovered_at,NOW()) ELSE NULL END,
+        monitoring_until=CASE WHEN ${status}='monitoring' AND status<>'monitoring' THEN NOW()+INTERVAL '24 hours' ELSE monitoring_until END,
+        monitoring_last_check_at=CASE WHEN ${status}='monitoring' AND status<>'monitoring' THEN NOW() ELSE monitoring_last_check_at END,
+        resolved_at=CASE WHEN ${status}='resolved' THEN COALESCE(resolved_at,NOW()) ELSE NULL END,
+        updated_at=NOW(),details=COALESCE(details,'{}'::jsonb)||${JSON.stringify({rootCause:cause,impact,prevention})}::jsonb
+      WHERE id=${incidentId}::uuid
+      RETURNING id,severity,status,summary,stopped_at,recovered_at,monitoring_until
+    `.collect();
+    await tx.sql.exec`
+      INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,before_state,after_state,success)
+      VALUES (${actorId},"incident.update","incident",${incidentId},
+        ${JSON.stringify({status:before.status,stoppedAt:before.stopped_at,recoveredAt:before.recovered_at})}::jsonb,
+        ${JSON.stringify({status,rootCause:cause,impact,prevention,stoppedAt:rows[0].stopped_at,recoveredAt:rows[0].recovered_at})}::jsonb,true)
+    `;
+    return rows[0];
+  });
+}
+
+export async function listIncidentsWorker(env, limit = 10) {
+  const safe=Math.max(1,Math.min(15,Number(limit)||10));
+  return database(env).sql`
+    SELECT id,severity,status,summary,detected_at,stopped_at,recovered_at,created_by_discord_id
+    FROM incidents
+    ORDER BY CASE status WHEN 'open' THEN 0 WHEN 'monitoring' THEN 1 ELSE 2 END,detected_at DESC
+    LIMIT ${safe}
+  `.collect();
+}
+
+export async function getRecoveryReportWorker(env, reportId) {
+  const value=String(reportId||"").trim();
+  if(!value||value.length>80) throw new Error("報告書IDまたはタスクIDを指定してください。");
+  const rows=await database(env).sql`
+    SELECT r.*,i.summary AS incident_summary,i.status AS incident_status,t.title AS task_title
+    FROM recovery_reports r LEFT JOIN incidents i ON i.id=r.incident_id
+    JOIN development_tasks t ON t.id=r.task_id
+    WHERE r.id::text=${value} OR r.task_id::text=${value}
+    LIMIT 1
+  `.collect();
+  if(!rows[0]) throw new Error("復旧報告書が見つかりません。");
+  return rows[0];
+}
