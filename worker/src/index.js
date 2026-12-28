@@ -396,7 +396,7 @@ async function handleDiscordInteraction(request, env, ctx) {
   }
 
 
-  const recoveryCommands = new Set(["incident-create","incident-update","incident-list","recovery-report","recovery-task-create","recovery-task-assign","recovery-task-list","recovery-task-history","recovery-task-update","recovery-task-complete","recovery-task-test","recovery-task-approve","emergency-stop","emergency-status","recovery-progress","proxy-admin-grant","proxy-admin-list","proxy-admin-revoke","audit-recent","emergency-resume-request"]);
+  const recoveryCommands = new Set(["incident-create","incident-update","incident-list","recovery-report","recovery-task-create","recovery-task-assign","recovery-task-list","recovery-task-history","recovery-task-update","recovery-task-complete","recovery-task-test","recovery-task-approve","emergency-stop","emergency-status","recovery-progress","proxy-admin-grant","proxy-admin-list","proxy-admin-revoke","audit-recent","emergency-resume-request","member-list","member-create","member-edit","member-status"]);
   if (interaction.type === 2 && recoveryCommands.has(interaction.data?.name)) {
     const user = interaction.member?.user || interaction.user;
     if (!user?.id) return json({type:4,data:{content:"Discordユーザー情報を確認できませんでした。",flags:64}});
@@ -405,7 +405,7 @@ async function handleDiscordInteraction(request, env, ctx) {
     const options=Array.isArray(interaction.data.options)?interaction.data.options:[];
     const value=name=>options.find(option=>option.name===name)?.value;
     const userValue=name=>{const id=value(name);return id?(interaction.data.resolved?.users?.[id]?.id||id):null;};
-    const adminCommands=new Set(["incident-create","incident-update","recovery-report","recovery-task-create","recovery-task-assign","recovery-task-approve","emergency-stop","emergency-status","proxy-admin-grant","proxy-admin-list","proxy-admin-revoke","audit-recent","emergency-resume-request"]);
+    const adminCommands=new Set(["incident-create","incident-update","recovery-report","recovery-task-create","recovery-task-assign","recovery-task-approve","emergency-stop","emergency-status","proxy-admin-grant","proxy-admin-list","proxy-admin-revoke","audit-recent","emergency-resume-request","member-list","member-create","member-edit","member-status"]);
     if(adminCommands.has(command)&&!isAdministratorInteraction(interaction,env)) return json({type:4,data:{content:"管理者専用機能です。",flags:64}});
     if(command==="recovery-task-approve") return startBlogApprovalOtp(env,interaction,ctx,"admin_recovery_task_approve",{taskId:value("task-id")});
     if(command==="proxy-admin-grant") {
@@ -415,13 +415,21 @@ async function handleDiscordInteraction(request, env, ctx) {
       return startBlogApprovalOtp(env,interaction,ctx,"admin_proxy_grant",{userId:targetId,hours:value("hours"),scope:value("scope")});
     }
     if(command==="proxy-admin-revoke") return startBlogApprovalOtp(env,interaction,ctx,"admin_proxy_revoke",{delegationId:value("delegation-id")});
+    if(command==="member-create") return startBlogApprovalOtp(env,interaction,ctx,"admin_member_create",{fields:{name:value("name"),nickname:value("nickname"),icon:value("icon"),games:value("games"),hobbies:value("hobbies"),skills:value("skills"),bio:value("bio"),xUrl:value("x-url"),youtubeUrl:value("youtube-url")}});
+    if(command==="member-edit") return startBlogApprovalOtp(env,interaction,ctx,"admin_member_edit",{memberId:value("member-id"),fields:{name:value("name"),nickname:value("nickname"),icon:value("icon"),games:value("games"),hobbies:value("hobbies"),skills:value("skills"),bio:value("bio"),xUrl:value("x-url"),youtubeUrl:value("youtube-url")}});
+    if(command==="member-status") return startBlogApprovalOtp(env,interaction,ctx,"admin_member_status",{memberId:value("member-id"),active:value("active")});
+
 
     const task=(async()=>{
       let content;
       try {
         const taskPermissionCommands=new Set(["recovery-task-list","recovery-task-history","recovery-task-update","recovery-task-complete","recovery-task-test"]);
         if(taskPermissionCommands.has(command)&&!isAdministratorInteraction(interaction,env)&&!(await hasRecoveryProxyPermissionWorker(env,user.id,"recovery:tasks"))) throw new Error("管理者または復旧タスク管理の代理権限が必要です。");
-        if(command==="emergency-resume-request"){
+
+        if(command==="member-list"){
+          const rows=await listWebsiteMembersWorker(env,value("include-inactive")===true);
+          content="👥 公式サイトメンバー一覧（"+rows.length+"件）\n"+(rows.slice(0,15).map((row,i)=>(i+1)+". "+row.icon+" "+row.name+(row.nickname?"（"+row.nickname+"）":"")+" ["+(row.active?"公開":"非公開")+"]\nID: "+row.id).join("\n\n")||"登録メンバーはありません。")+(rows.length>15?"\n\nほか "+(rows.length-15)+" 件":"");
+        } else if(command==="emergency-resume-request"){
           if(value("safety-confirmed")!==true) throw new Error("安全確認が完了していないため、解除申請は作成できません。");
           const result=await createEmergencyReleaseRequestWorker(env,user.id,value("reason"));
           await sendEmergencyReleaseCard(env,result.request);
@@ -683,6 +691,15 @@ async function handleDiscordInteraction(request, env, ctx) {
             } else if (verification.action === "admin_proxy_revoke") {
               const delegation = await revokeRecoveryProxyWorker(env, { ...payload, actorId: userId });
               content = "本人確認が完了し、代理権限を失効させました。対象: <@" + delegation.discord_user_id + ">";
+            } else if (verification.action === "admin_member_create") {
+              const member = await createWebsiteMemberWorker(env,{actorId:userId,fields:payload.fields||{}});
+              content = "本人確認が完了し、メンバーを登録しました。\nID: "+member.id+"\n名前: "+member.name;
+            } else if (verification.action === "admin_member_edit") {
+              const member = await updateWebsiteMemberWorker(env,{memberId:payload.memberId,actorId:userId,fields:payload.fields||{}});
+              content = "本人確認が完了し、メンバープロフィールを更新しました。\nID: "+member.id+"\n名前: "+member.name;
+            } else if (verification.action === "admin_member_status") {
+              const member = await setWebsiteMemberActiveWorker(env,{memberId:payload.memberId,active:payload.active,actorId:userId});
+              content = "本人確認が完了し、公開状態を"+(member.active?"公開":"非公開")+"に変更しました。\n"+member.name+" ("+member.id+")";
             } else if (verification.action === "admin_emergency_release_approve" || verification.action === "admin_emergency_release_reject") {
               const result = await decideEmergencyReleaseWorker(env,payload.requestId,userId,payload.decision);
               if (["approved","rejected","expired"].includes(result.status)) await editEmergencyReleaseCard(env,payload.channelId,payload.messageId,result.status).catch(()=>{});
