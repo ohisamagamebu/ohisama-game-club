@@ -509,7 +509,7 @@ async function handleDiscordInteraction(request, env, ctx) {
       return json({ type: 4, data: { content: "管理者専用機能です。", flags: 64 } });
     }
     if (customId.startsWith("blog:reject-reason:")) {
-      const [, , , postId, messageId] = customId.split(":");
+      const [, , postId, messageId] = customId.split(":");
       const reason = interactionTextInput(interaction, "reason").trim();
       return startBlogApprovalOtp(env, interaction, ctx, "admin_blog_reject", {
         postId,
