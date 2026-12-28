@@ -511,6 +511,7 @@ async function handleDiscordInteraction(request, env, ctx) {
     if (customId.startsWith("blog:reject-reason:")) {
       const [, , postId, messageId] = customId.split(":");
       const reason = interactionTextInput(interaction, "reason").trim();
+      if (!reason || reason.length > 1000) return json({ type: 4, data: { content: "却下理由を1〜1,000文字で入力してください。", flags: 64 } });
       return startBlogApprovalOtp(env, interaction, ctx, "admin_blog_reject", {
         postId,
         reason,
