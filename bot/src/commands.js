@@ -7,11 +7,26 @@ export const commands = [
     .addStringOption(o=>o.setName('progress').setDescription('現在の復旧状況・次の対応').setMaxLength(1000).setRequired(true)),
 
 
+  new SlashCommandBuilder().setName('incident-create').setDescription('障害・インシデントを記録します（管理者専用）')
+    .addStringOption(o=>o.setName('severity').setDescription('重要度').setRequired(true).addChoices({name:'重大',value:'critical'},{name:'高',value:'high'},{name:'中',value:'medium'},{name:'低',value:'low'}))
+    .addStringOption(o=>o.setName('summary').setDescription('障害概要').setMaxLength(200).setRequired(true))
+    .addStringOption(o=>o.setName('cause').setDescription('判明している原因').setMaxLength(2000).setRequired(true))
+    .addStringOption(o=>o.setName('impact').setDescription('影響範囲').setMaxLength(2000).setRequired(true)),
+  new SlashCommandBuilder().setName('incident-update').setDescription('障害記録の原因・影響・再発防止策・状態を更新します（管理者専用）')
+    .addStringOption(o=>o.setName('incident-id').setDescription('障害ID').setRequired(true))
+    .addStringOption(o=>o.setName('status').setDescription('状態').setRequired(true).addChoices({name:'対応中',value:'open'},{name:'監視中',value:'monitoring'},{name:'解決済み',value:'resolved'}))
+    .addStringOption(o=>o.setName('cause').setDescription('根本原因').setMaxLength(2000).setRequired(true))
+    .addStringOption(o=>o.setName('impact').setDescription('影響範囲').setMaxLength(2000).setRequired(true))
+    .addStringOption(o=>o.setName('prevention').setDescription('再発防止策').setMaxLength(2000).setRequired(true)),
+  new SlashCommandBuilder().setName('incident-list').setDescription('障害・インシデント一覧を表示します')
+    .addIntegerOption(o=>o.setName('limit').setDescription('表示件数（1〜15）').setMinValue(1).setMaxValue(15)),
+  new SlashCommandBuilder().setName('recovery-report').setDescription('復旧報告書の詳細を表示します（管理者専用）')
+    .addStringOption(o=>o.setName('report-id').setDescription('報告書IDまたはタスクID').setRequired(true)),
   new SlashCommandBuilder().setName('recovery-task-create').setDescription('復旧タスクを作成します（管理者専用）')
     .addStringOption(o=>o.setName('title').setDescription('タスク名').setMaxLength(120).setRequired(true))
     .addStringOption(o=>o.setName('severity').setDescription('重要度').setRequired(true).addChoices({name:'緊急（24時間）',value:'urgent'},{name:'重要（3日）',value:'important'},{name:'通常（7日）',value:'normal'},{name:'軽微（30日）',value:'minor'}))
     .addUserOption(o=>o.setName('assignee').setDescription('担当者（任意）'))
-    .addStringOption(o=>o.setName('description').setDescription('作業内容').setMaxLength(2000)),
+    .addStringOption(o=>o.setName('description').setDescription('作業内容').setMaxLength(2000))\n    .addStringOption(o=>o.setName('incident-id').setDescription('関連する障害ID（任意）')),
   new SlashCommandBuilder().setName('recovery-task-assign').setDescription('復旧タスクの担当者を割り当てます（管理者専用）')
     .addStringOption(o=>o.setName('task-id').setDescription('タスクID').setRequired(true))
     .addUserOption(o=>o.setName('assignee').setDescription('担当者').setRequired(true)),
