@@ -42,6 +42,7 @@
 - `DATABASE_SSL=true`
 - `DATABASE_SSL_REJECT_UNAUTHORIZED=true`（DBプロバイダーの証明書要件を確認）
 - `S3_ENDPOINT`
+- `S3_ENDPOINT` はHTTPS必須（localhostのテスト時のみHTTP許可）。`PUBLIC_SITE_ORIGIN` はパス・クエリ・認証情報のないHTTPS Originのみを指定し、起動時に形式を検証する。
 - `S3_PUBLIC_BASE_URL`（画像をブラウザーへ配信する公開URLのバケットルート。HTTPS必須）
 - `S3_REGION`
 - `S3_BUCKET`
