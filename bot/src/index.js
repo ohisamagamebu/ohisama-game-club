@@ -129,9 +129,10 @@ async function runEnhancedMonitoring(){
       if(config.publicSiteHealthUrl){
         if(externalSiteHealthy){
           if(Number(incident.monitoring_external_failure_count||0)>0){
-            await query("UPDATE incidents SET monitoring_external_failure_count=0,monitoring_external_last_alert_at=NULL,updated_at=NOW() WHERE id=$1",[incident.id]);
+            await query("UPDATE incidents SET monitoring_external_failure_count=0,monitoring_external_last_alert_at=NULL,monitoring_until=NOW()+INTERVAL '24 hours',monitoring_last_check_at=NOW(),updated_at=NOW() WHERE id=$1",[incident.id]);
             await query("INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,after_state,success) VALUES(NULL,'incident.external_monitoring_recovered','incident',$1,$2::jsonb,true)",[incident.id,JSON.stringify({signal:'external_site_health_restored'})]);
-            await adminLog('✅ POST-RECOVERY MONITORING: External website health probe recovered. Incident '+incident.id+' / '+incident.summary+'。');
+            await adminLog('✅ POST-RECOVERY MONITORING: External website health probe recovered; the 24-hour observation window has restarted. Incident '+incident.id+' / '+incident.summary+'。');
+            continue;
           }
         }else{
           const failure=await query("UPDATE incidents SET monitoring_external_failure_count=monitoring_external_failure_count+1,updated_at=NOW() WHERE id=$1 RETURNING monitoring_external_failure_count,monitoring_external_last_alert_at",[incident.id]);
