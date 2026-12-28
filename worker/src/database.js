@@ -1917,3 +1917,26 @@ export async function processApprovalDeadlinesWorker(env) {
     return {expired,reminders,emergencyReminder};
   });
 }
+
+export async function listBlogImageReferencesWorker(env) {
+  const rows=await database(env).sql`SELECT DISTINCT object_key FROM blog_images WHERE object_key IS NOT NULL`.collect();
+  return rows.map(row=>row.object_key).filter(value=>typeof value==="string");
+}
+
+export async function recordBlogImageCleanupWorker(env, input) {
+  const actorId=String(input?.actorId||"");
+  assertDiscordId(actorId,"操作担当者");
+  const scanned=Math.max(0,Number(input?.scanned)||0);
+  const candidates=Math.max(0,Number(input?.candidates)||0);
+  const deleted=Math.max(0,Number(input?.deleted)||0);
+  const failed=Math.max(0,Number(input?.failed)||0);
+  const truncated=input?.truncated===true;
+  const db=database(env);
+  await db.sql`
+    INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,after_state,success,detail)
+    VALUES (${actorId},'blog.image_cleanup','cloudinary','ohisama-blog',
+      ${JSON.stringify({scanned,candidates,deleted,failed,truncated,minimumAgeDays:7})}::jsonb,
+      ${failed===0},'Cloudinary orphan image cleanup')
+  `;
+  return {scanned,candidates,deleted,failed,truncated};
+}
