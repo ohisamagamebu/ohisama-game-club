@@ -649,7 +649,7 @@ function randomOtpCode() {
 export async function issueOtpChallenge(env, input) {
   const userId = String(input?.userId || "");
   const action = String(input?.action || "");
-  if (!/^\\d{5,25}$/.test(userId) || !/^admin_[a-z_]{1,60}$/.test(action)) {
+  if (!/^\d{5,25}$/.test(userId) || !/^admin_[a-z_]{1,60}$/.test(action)) {
     throw new Error("本人確認情報が不正です。");
   }
   const code = randomOtpCode();
@@ -709,7 +709,7 @@ export async function verifyOtpChallenge(env, input) {
   const userId = String(input?.userId || "");
   const challengeId = String(input?.challengeId || "");
   const code = String(input?.code || "");
-  if (!/^\\d{5,25}$/.test(userId) ||
+  if (!/^\d{5,25}$/.test(userId) ||
       !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(challengeId)) {
     return { ok: false, reason: "この確認コードは無効、または使用済みです。" };
   }
@@ -732,7 +732,7 @@ export async function verifyOtpChallenge(env, input) {
     if (Number(challenge.attempts) >= 3) {
       return { ok: false, reason: "入力失敗が3回に達したため、この確認コードは無効です。" };
     }
-    const normalized = /^\\d{6}$/.test(code) ? code : "invalid";
+    const normalized = /^\d{6}$/.test(code) ? code : "invalid";
     const expected = hexToBytes(challenge.code_hash);
     const actual = hexToBytes(await otpHash(env, challenge.code_salt, normalized));
     if (!safeEqualBytes(expected, actual)) {
