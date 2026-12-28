@@ -43,14 +43,14 @@ app.get('/api/blogs',async(req,res)=>{
   }
   try{
     const r=await query("SELECT p.id,p.slug,p.title,p.summary,p.author_name AS \"author\",p.author_member_id AS \"authorId\",p.is_official AS official,p.published_at AS \"publishedAt\",COALESCE(json_agg(json_build_object('url',i.public_url,'position',i.position) ORDER BY i.position) FILTER(WHERE i.id IS NOT NULL),'[]') AS images FROM blog_posts p LEFT JOIN blog_images i ON i.post_id=p.id WHERE p.status='published' AND p.published_at<=NOW() GROUP BY p.id ORDER BY p.published_at DESC LIMIT $1 OFFSET $2",[limit,offset]);
-    res.setHeader('Cache-Control','public, max-age=30, stale-while-revalidate=60');res.json({items:r.rows,limit,offset});
+    res.setHeader('Cache-Control','no-store');res.json({items:r.rows,limit,offset});
   }catch(e){console.error(e);res.status(500).json({error:'ブログ一覧を取得できませんでした。'});}
 });
 app.get('/api/blogs/:identifier',async(req,res)=>{
   try{
     const post=await getPublishedBlogPost(req.params.identifier);
     if(!post) return res.sendStatus(404);
-    res.setHeader('Cache-Control','public, max-age=30, stale-while-revalidate=60');
+    res.setHeader('Cache-Control','no-store');
     return res.json(post);
   }catch(e){console.error(e);res.status(500).json({error:'ブログ記事を取得できませんでした。'});}
 });
