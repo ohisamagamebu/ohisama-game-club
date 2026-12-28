@@ -18,6 +18,11 @@ export const commands = [
   new SlashCommandBuilder().setName('proxy-admin-list').setDescription('代理管理者と権限の状態を確認します'),
   new SlashCommandBuilder().setName('proxy-admin-revoke').setDescription('代理管理者の権限を即時失効させます')
     .addStringOption(o=>o.setName('delegation-id').setDescription('代理権限ID（一覧に表示）').setRequired(true)),
+  new SlashCommandBuilder().setName('backup-run').setDescription('暗号化されたDBバックアップを手動作成します（管理者専用）'),
+  new SlashCommandBuilder().setName('backup-list').setDescription('直近のDBバックアップ履歴を表示します（管理者専用）')
+    .addIntegerOption(o=>o.setName('limit').setDescription('表示件数（1〜20）').setMinValue(1).setMaxValue(20)),
+  new SlashCommandBuilder().setName('backup-verify').setDescription('バックアップのチェックサム・復号・アーカイブ構造を検証します')
+    .addStringOption(o=>o.setName('backup-id').setDescription('バックアップID').setRequired(true)),
   new SlashCommandBuilder().setName('panel').setDescription('おひさまゲーム部の管理パネルを開きます'),
   new SlashCommandBuilder().setName('blog-edit').setDescription('既存記事を編集し、再承認を申請します（管理者専用）')
     .addStringOption(o=>o.setName('post-id').setDescription('記事ID（管理パネルの一覧に表示）').setRequired(true))
