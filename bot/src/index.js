@@ -365,7 +365,7 @@ client.on(Events.InteractionCreate,async i=>{
         const at=new Date(row.created_at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'});
         return at+' | '+row.action+' | actor '+(row.actor_discord_id||'system')+' | '+(row.target_type||'-')+':'+(row.target_id||'-');
       });
-      return i.reply({content:'📋 直近の監査ログ\\n'+(lines.join('\\n')||'ログはありません。').slice(0,1850),ephemeral:true});
+      return i.reply({content:'📋 直近の監査ログ\n'+(lines.join('\n')||'ログはありません。').slice(0,1850),ephemeral:true});
     }
     if(i.isChatInputCommand()&&i.commandName==='panel'){
       if(!isAdmin(i))return i.reply({content:'管理者専用機能です。',ephemeral:true});
