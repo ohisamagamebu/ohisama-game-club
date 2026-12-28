@@ -31,3 +31,17 @@ test("draft creation validates title before database access", async () => {
 test("draft listing rejects an invalid Discord user ID before database access", async () => {
   await assert.rejects(listMyDrafts({}, "bad-id"), /INVALID_DISCORD_USER_ID/);
 });
+
+
+test("draft editing validates title before database access", async () => {
+  const { updateBlogDraft } = await import("../src/database.js");
+  await assert.rejects(
+    updateBlogDraft({}, {
+      actorId: "123456789012345678",
+      postId: "00000000-0000-4000-8000-000000000001",
+      title: "",
+      body: "Body"
+    }),
+    /タイトルは1〜100文字/
+  );
+});
