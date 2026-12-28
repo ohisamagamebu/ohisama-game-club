@@ -17,10 +17,50 @@ async function uploadImage(file, postId, position) {
   if (!Number.isFinite(file.size) || file.size < 1 || file.size > maxBytes) {
     throw new Error('写真は1枚8MB以内にしてください。');
   }
-  const response = await fetch(file.url, { signal: AbortSignal.timeout(15000) });
+  let sourceUrl;
+  try {
+    sourceUrl = new URL(file.url);
+  } catch {
+    throw new Error('画像URLが不正です。');
+  }
+  if (sourceUrl.protocol !== 'https:' ||
+      !(sourceUrl.hostname.endsWith('.discordapp.com') || sourceUrl.hostname.endsWith('.discordapp.net'))) {
+    throw new Error('Discordの画像URL以外は受け付けません。');
+  }
+  const response = await fetch(sourceUrl, { signal: AbortSignal.timeout(15000), redirect: 'error' });
   if (!response.ok) throw new Error('Discordから画像を取得できませんでした。');
-  const body = Buffer.from(await response.arrayBuffer());
-  if (body.length < 1 || body.length > maxBytes) throw new Error('画像サイズが上限を超えています。');
+  const declaredLength = Number(response.headers.get('content-length'));
+  if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
+    await response.body?.cancel();
+    throw new Error('画像サイズが上限を超えています。');
+  }
+  if (!response.body) throw new Error('画像データを取得できませんでした。');
+  const reader = response.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        throw new Error('画像サイズが上限を超えています。');
+      }
+      chunks.push(Buffer.from(value));
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  if (total < 1) throw new Error('空の画像は受け付けません。');
+  const body = Buffer.concat(chunks, total);
+  const signatures = {
+    'image/jpeg': body.length >= 3 && body[0] === 0xff && body[1] === 0xd8 && body[2] === 0xff,
+    'image/png': body.length >= 8 && body.subarray(0, 8).equals(Buffer.from([137,80,78,71,13,10,26,10])),
+    'image/gif': body.length >= 6 && ['GIF87a','GIF89a'].includes(body.subarray(0, 6).toString('ascii')),
+    'image/webp': body.length >= 12 && body.subarray(0, 4).toString('ascii') === 'RIFF' && body.subarray(8, 12).toString('ascii') === 'WEBP'
+  };
+  if (!signatures[file.contentType]) throw new Error('画像の実データとファイル形式が一致しません。');
 
   const key = 'posts/' + postId + '/' + String(position + 1).padStart(2, '0') + '-' + randomUUID() + '.' + types[file.contentType];
   await s3.send(new PutObjectCommand({
