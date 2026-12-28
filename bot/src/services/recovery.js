@@ -298,6 +298,7 @@ export async function updateIncident({ incidentId, actorId, status, rootCause, i
     const found = await db.query('SELECT * FROM incidents WHERE id=$1 FOR UPDATE', [incidentId]);
     const before = found.rows[0];
     if (!before) throw new Error('障害記録が見つかりません。');
+    if (before.monitoring_until && new Date(before.monitoring_until).getTime() > Date.now() && status !== 'monitoring') throw new Error('24時間の強化監視期間中は監視状態を変更できません。');
     if (status === 'resolved' && !(parsedStoppedAt || before.stopped_at)) throw new Error('解決済みにする前に実際の停止時刻を記録してください。');
     if (status === 'resolved' && before.status === 'monitoring' && before.monitoring_until && new Date(before.monitoring_until).getTime() > Date.now()) throw new Error('24時間の強化監視期間中は手動で解決済みにできません。監視完了後に自動で解決済みになります。');
     const result = await db.query(
