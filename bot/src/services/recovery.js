@@ -168,7 +168,7 @@ export async function processRecoveryTaskDeadlines() {
       `SELECT id,title,severity,due_at,assignees FROM development_tasks
        WHERE status NOT IN ('approved','verified') AND due_at<=NOW()+INTERVAL '24 hours'
          AND due_at>NOW() AND reminder_24h_at IS NULL
-       ORDER BY due_at ASC FOR UPDATE SKIP LOCKED LIMIT 30`
+       ORDER BY due_at ASC LIMIT 30 FOR UPDATE SKIP LOCKED`
     );
     for (const task of soon.rows) {
       await db.query('UPDATE development_tasks SET reminder_24h_at=NOW() WHERE id=$1', [task.id]);
