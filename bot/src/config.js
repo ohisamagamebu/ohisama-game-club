@@ -6,7 +6,7 @@ export const config = Object.freeze({
   discordToken:process.env.DISCORD_TOKEN, applicationId:process.env.DISCORD_APPLICATION_ID, guildId:process.env.DISCORD_GUILD_ID,
   blogAdminRoleIds:csv(process.env.BLOG_ADMIN_ROLE_IDS), serverAdminRoleIds:csv(process.env.SERVER_ADMIN_ROLE_IDS),
   reviewChannelId:process.env.ADMIN_REVIEW_CHANNEL_ID, logChannelId:process.env.ADMIN_LOG_CHANNEL_ID,
-  databaseUrl:process.env.DATABASE_URL, databaseSsl:process.env.DATABASE_SSL !== 'false',
+  databaseUrl:process.env.DATABASE_URL, databaseSsl:process.env.DATABASE_SSL !== 'false', databaseSslRejectUnauthorized:process.env.DATABASE_SSL_REJECT_UNAUTHORIZED !== 'false',
   s3Endpoint:process.env.S3_ENDPOINT, s3Region:process.env.S3_REGION || 'ap-northeast-1', s3Bucket:process.env.S3_BUCKET,
   s3AccessKeyId:process.env.S3_ACCESS_KEY_ID, s3SecretAccessKey:process.env.S3_SECRET_ACCESS_KEY,
   s3ForcePathStyle:process.env.S3_FORCE_PATH_STYLE !== 'false', port:Number(process.env.PORT || 3000),
