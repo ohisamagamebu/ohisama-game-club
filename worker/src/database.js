@@ -775,3 +775,50 @@ export async function verifyOtpChallenge(env, input) {
     return { ok: true, action: challenge.action, payload: challenge.payload };
   });
 }
+
+
+export async function publishDueScheduledPosts(env, batchSize = 20) {
+  const safeLimit = Math.max(1, Math.min(50, Number(batchSize) || 20));
+  const db = database(env);
+  return db.transaction(async tx => {
+    await assertWorkerWritesEnabled(tx, "予約投稿の公開");
+    const due = await tx.sql`
+      SELECT j.id AS "jobId", p.id, p.title,
+             p.author_discord_id AS "authorId"
+      FROM scheduled_jobs j
+      JOIN blog_posts p ON p.id::text = j.target_id
+      WHERE j.job_type = 'publish_blog'
+        AND j.status = 'pending'
+        AND j.run_at <= NOW()
+        AND p.status = 'scheduled'
+        AND p.scheduled_at <= NOW()
+      ORDER BY j.run_at
+      LIMIT ${safeLimit}
+      FOR UPDATE OF j, p SKIP LOCKED
+    `.collect();
+    const published = [];
+    for (const item of due) {
+      const changed = await tx.sql`
+        UPDATE blog_posts
+        SET status = 'published', published_at = NOW(), scheduled_at = NULL, updated_at = NOW()
+        WHERE id = ${item.id}::uuid AND status = 'scheduled'
+        RETURNING id, title, author_discord_id AS "authorId"
+      `.collect();
+      if (!changed[0]) continue;
+      await tx.sql.exec`
+        UPDATE scheduled_jobs SET status = 'completed', updated_at = NOW()
+        WHERE id = ${item.jobId}
+      `;
+      await tx.sql.exec`
+        INSERT INTO audit_logs
+          (action, target_type, target_id, before_state, after_state, success)
+        VALUES
+          ('blog.scheduled_publish', 'blog_post', ${item.id},
+           '{"status":"scheduled"}'::jsonb,
+           '{"status":"published"}'::jsonb, true)
+      `;
+      published.push(changed[0]);
+    }
+    return published;
+  });
+}
