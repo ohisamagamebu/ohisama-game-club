@@ -30,7 +30,7 @@ async function migrate() {
     `);
 
     const files = (await readdir(migrationsDir))
-      .filter(name => /^\\d+_[a-z0-9_-]+\\.sql$/i.test(name))
+      .filter(name => /^\d+_[a-z0-9_-]+\.sql$/i.test(name))
       .sort((a, b) => a.localeCompare(b, 'en'));
     if (files.length === 0) throw new Error('No SQL migration files found.');
 
