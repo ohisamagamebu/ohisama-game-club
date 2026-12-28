@@ -32,9 +32,10 @@ app.get('/api/blogs/:slug',async(req,res)=>{
     if(!r.rows[0]) return res.sendStatus(404);res.setHeader('Cache-Control','public, max-age=30, stale-while-revalidate=60');res.json(r.rows[0]);
   }catch(e){console.error(e);res.status(500).json({error:'ブログ記事を取得できませんでした。'});}
 });
-function isAdmin(interaction){
-  if(interaction.memberPermissions?.has('Administrator')) return true;
-  const member=interaction.member;
+function isAdmin(memberOrInteraction){
+  const interaction=memberOrInteraction?.memberPermissions ? memberOrInteraction : null;
+  if(interaction?.memberPermissions?.has('Administrator')) return true;
+  const member=interaction?.member ?? memberOrInteraction;
   const roles=member?.roles?.cache ? [...member.roles.cache.keys()] : (Array.isArray(member?.roles) ? member.roles : []);
   return [...config.blogAdminRoleIds,...config.serverAdminRoleIds].some(id=>roles.includes(id));
 }
