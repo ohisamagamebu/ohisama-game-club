@@ -4,7 +4,7 @@ import {ActionRowBuilder,ButtonBuilder,ButtonStyle,Client,EmbedBuilder,Events,Ga
 import {config} from './config.js';
 import {pool,query,healthCheck} from './db.js';
 import {audit} from './services/audit.js';
-import {approvePost,rejectPost,submitPost} from './services/blog.js';
+import {approvePost,editPostForReapproval,rejectPost,submitPost} from './services/blog.js';
 import {issueOtpChallenge,invalidateOtpChallenge,verifyOtpChallenge} from './services/otp.js';
 
 const client=new Client({intents:[GatewayIntentBits.Guilds,GatewayIntentBits.GuildMembers]});
@@ -370,6 +370,19 @@ client.on(Events.InteractionCreate,async i=>{
     if(i.isChatInputCommand()&&i.commandName==='panel'){
       if(!isAdmin(i))return i.reply({content:'管理者専用機能です。',ephemeral:true});
       await audit({actorId:i.user.id,action:'panel.open',targetType:'admin_panel'});return panelReply(i);
+    }
+    if(i.isChatInputCommand()&&i.commandName==='blog-edit'){
+      if(!isAdmin(i))return i.reply({content:'管理者専用機能です。',ephemeral:true});
+      await i.deferReply({ephemeral:true});
+      const postId=i.options.getString('post-id',true).trim();
+      const title=i.options.getString('title',true).trim();
+      const body=['body1','body2','body3'].map(k=>i.options.getString(k)).filter(Boolean).join('\\n\\n');
+      const post=await editPostForReapproval({postId,actorId:i.user.id,title,body});
+      await sendReview(i,post);
+      const author=await client.users.fetch(post.author_discord_id).catch(()=>null);
+      await author?.send('ブログ「'+post.title+'」が管理者により編集され、再承認待ちになりました。公開再開には別の管理者の承認が必要です。').catch(()=>{});
+      await adminLog('BLOG EDITED / RESUBMITTED: '+post.id+' by '+i.user.id);
+      return i.editReply('記事を更新し、再承認申請を送信しました。承認されるまで公開されません。');
     }
     if(i.isChatInputCommand()&&i.commandName==='blog-submit'){
       await i.deferReply({ephemeral:true});
