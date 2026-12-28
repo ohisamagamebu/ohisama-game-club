@@ -7,7 +7,7 @@ import {audit} from './services/audit.js';
 import {addDraftImage,approvePost,editPostForReapproval,listMyDrafts,publishDueScheduledPosts,rejectPost,removeDraftImage,replaceDraftImage,saveDraft,submitDraftForApproval,submitPost,updateDraft} from './services/blog.js';
 import {issueOtpChallenge,invalidateOtpChallenge,verifyOtpChallenge} from './services/otp.js';
 import {grantRecoveryProxy,hasProxyPermission,listProxyDelegations,revokeProxyDelegation} from './services/delegations.js';
-import {createAutomaticBackup,createManualBackup,expireOldBackups,listBackups,verifyBackup} from './services/backups.js';
+import {createAutomaticBackup,createManualBackup,expireOldBackups,listBackups,previewBackupRestore,verifyBackup} from './services/backups.js';
 
 const client=new Client({intents:[GatewayIntentBits.Guilds,GatewayIntentBits.GuildMembers]});
 const app=express();
@@ -413,6 +413,22 @@ client.on(Events.InteractionCreate,async i=>{
       const result=await verifyBackup(id,i.user.id);
       await adminLog('DATABASE BACKUP VERIFIED: '+result.id);
       return i.editReply('バックアップの検証に成功しました！\\nチェックサム一致・AES-256-GCM認証・pg_restoreアーカイブ一覧の読み取りを確認しました。\\nID：'+result.id);
+    }
+    if(i.isChatInputCommand()&&i.commandName==='backup-restore-preview'){
+      if(!isAdmin(i.member))return i.reply({content:'サーバー管理者・ブログ管理者専用機能です。',ephemeral:true});
+      await i.deferReply({ephemeral:true});
+      const id=i.options.getString('backup-id',true).trim();
+      const result=await previewBackupRestore(id,i.user.id);
+      const entries=result.preview.length?result.preview.map(line=>'• '+line).join('\\n'):'アーカイブ項目を確認できませんでした。';
+      return i.editReply(
+        '🔎 **復旧プレビュー（読み取り専用）**\\n'+
+        'ID：'+result.id+'\\n作成日時：'+new Date(result.startedAt).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})+
+        '\\nサイズ：'+(result.sizeBytes/1024/1024).toFixed(2)+' MB'+
+        '\\nSHA-256：一致\\nAES-256-GCM：認証成功'+
+        '\\nアーカイブ項目数：'+result.archiveEntries+
+        '\\n\\n**先頭のアーカイブ項目**\\n'+entries+
+        '\\n\\n⚠️ これは復旧内容の事前確認です。DBへの復元・変更は一切行っていません。'
+      );
     }
     if(i.isChatInputCommand()&&i.commandName==='panel'){
       if(!isAdmin(i))return i.reply({content:'管理者専用機能です。',ephemeral:true});
