@@ -438,6 +438,133 @@ async function handleDiscordInteraction(request, env, ctx) {
     return json({ type: 5, data: { flags: 64 } });
   }
 
+  if (interaction.type === 3 && typeof interaction.data?.custom_id === "string") {
+    const customId = interaction.data.custom_id;
+    if (customId.startsWith("blog:approve:")) {
+      if (!isAdministratorInteraction(interaction, env)) {
+        return json({ type: 4, data: { content: "管理者専用機能です。", flags: 64 } });
+      }
+      const postId = customId.slice("blog:approve:".length);
+      return startBlogApprovalOtp(env, interaction, ctx, "admin_blog_approve", {
+        postId,
+        channelId: interaction.channel_id,
+        messageId: interaction.message?.id
+      });
+    }
+    if (customId.startsWith("blog:reject:")) {
+      if (!isAdministratorInteraction(interaction, env)) {
+        return json({ type: 4, data: { content: "管理者専用機能です。", flags: 64 } });
+      }
+      const postId = customId.slice("blog:reject:".length);
+      return json({
+        type: 9,
+        data: {
+          custom_id: "blog:reject-reason:" + postId + ":" + (interaction.message?.id || ""),
+          title: "記事の却下",
+          components: [{
+            type: 1,
+            components: [{
+              type: 4,
+              custom_id: "reason",
+              label: "却下理由",
+              style: 2,
+              max_length: 1000,
+              required: true
+            }]
+          }]
+        }
+      });
+    }
+    if (customId.startsWith("otp:verify:")) {
+      if (!isAdministratorInteraction(interaction, env)) {
+        return json({ type: 4, data: { content: "管理者専用機能です。", flags: 64 } });
+      }
+      const challengeId = customId.slice("otp:verify:".length);
+      return json({
+        type: 9,
+        data: {
+          custom_id: "otp:submit:" + challengeId,
+          title: "本人確認",
+          components: [{
+            type: 1,
+            components: [{
+              type: 4,
+              custom_id: "code",
+              label: "DMに届いた6桁の確認コード",
+              style: 1,
+              min_length: 6,
+              max_length: 6,
+              required: true
+            }]
+          }]
+        }
+      });
+    }
+  }
+
+  if (interaction.type === 5 && typeof interaction.data?.custom_id === "string") {
+    const customId = interaction.data.custom_id;
+    const userId = interaction.member?.user?.id || interaction.user?.id;
+    if (!isAdministratorInteraction(interaction, env)) {
+      return json({ type: 4, data: { content: "管理者専用機能です。", flags: 64 } });
+    }
+    if (customId.startsWith("blog:reject-reason:")) {
+      const [, , , postId, messageId] = customId.split(":");
+      const reason = interactionTextInput(interaction, "reason").trim();
+      return startBlogApprovalOtp(env, interaction, ctx, "admin_blog_reject", {
+        postId,
+        reason,
+        channelId: interaction.channel_id,
+        messageId: messageId || null
+      });
+    }
+    if (customId.startsWith("otp:submit:")) {
+      if (!ctx?.waitUntil || !interaction.application_id || !interaction.token) {
+        return json({ type: 4, data: { content: "この操作を安全に処理できる実行環境がありません。", flags: 64 } });
+      }
+      const challengeId = customId.slice("otp:submit:".length);
+      const code = interactionTextInput(interaction, "code").trim();
+      const task = (async () => {
+        let content;
+        try {
+          const verification = await verifyOtpChallenge(env, { challengeId, userId, code });
+          if (!verification.ok) {
+            content = verification.reason;
+          } else {
+            const payload = verification.payload || {};
+            if (verification.action === "admin_blog_approve") {
+              const post = await approvePendingBlog(env, payload.postId, userId);
+              await editBlogReviewMessage(env, payload.channelId, payload.messageId,
+                post.status === "scheduled" ? "承認済み・予約投稿に登録しました" : "承認・公開済み"
+              ).catch(() => {});
+              const authorMessage = post.status === "scheduled"
+                ? "ブログ「" + post.title + "」が承認され、" + new Date(post.scheduledAt).toLocaleString("ja-JP", { timeZone: "Asia/Tokyo" }) + " に公開予約されました！"
+                : "ブログ「" + post.title + "」が承認され、公開されました！";
+              await sendUserDirectMessage(env, post.authorId, authorMessage).catch(() => {});
+              content = "本人確認が完了し、ブログを承認しました。";
+            } else if (verification.action === "admin_blog_reject") {
+              const post = await rejectPendingBlog(env, payload.postId, userId, payload.reason);
+              await editBlogReviewMessage(env, payload.channelId, payload.messageId,
+                "却下済み：" + payload.reason
+              ).catch(() => {});
+              await sendUserDirectMessage(env, post.authorId,
+                "ブログ「" + post.title + "」は却下されました。理由：" + payload.reason
+              ).catch(() => {});
+              content = "本人確認が完了し、ブログを却下しました。";
+            } else {
+              content = "この確認コードに対応する操作はWorkers版にまだ移行されていません。";
+            }
+          }
+        } catch {
+          content = "本人確認またはブログ処理に失敗しました。管理者設定とデータベースを確認してください。";
+        }
+        await editOriginalInteraction(env, interaction, content);
+      })();
+      ctx.waitUntil(task);
+      return json({ type: 5, data: { flags: 64 } });
+    }
+  }
+
   return json({
     type: 4,
     data: {
