@@ -12,7 +12,9 @@ const checks = [
   ['blog search filtering', js.includes('blogSearchQuery.toLocaleLowerCase')],
   ['blog API pagination state', js.includes('blogApiHasMore = items.length === 50')],
   ['blog API offset loading', js.includes("'/api/blogs?limit=50&offset='+blogs.length")],
-  ['blog archive load-more async handler', js.includes("addEventListener('click',async()=>")]
+  ['blog archive load-more async handler', js.includes("addEventListener('click',async()=>")],
+  ['anonymous blog view tracking', js.includes("'/api/blogs/'+encodeURIComponent(identifier)+'/view")],
+  ['session-scoped visitor token', js.includes("sessionStorage.getItem('ohisama-blog-view-session')")]
 ];
 
 for (const [name, passed] of checks) {
