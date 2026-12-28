@@ -230,7 +230,7 @@ test("blog moderation mutations validate IDs and content before database access"
   }), /非公開理由を1〜1,000文字/);
   await assert.rejects(requestRepublishPostWorker({}, {
     actorId, postId: "invalid"
-  }), /記事IDの形式/);
+  }), /下書きIDの形式/);
   await assert.rejects(editPostForReapprovalWorker({}, {
     actorId, postId: "00000000-0000-4000-8000-000000000001", title: "", body: "本文"
   }), /タイトルは1〜100文字/);
