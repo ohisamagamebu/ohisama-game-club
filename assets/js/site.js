@@ -32,6 +32,12 @@
       return parsed.protocol === 'https:' || parsed.origin === location.origin ? parsed.href : '';
     } catch { return ''; }
   };
+  const externalHttpsUrl = value => {
+    try {
+      const parsed = new URL(String(value || ''));
+      return parsed.protocol === 'https:' && !parsed.username && !parsed.password ? parsed.href : '';
+    } catch { return ''; }
+  };
   const articleUrl = id => url(`news/detail/?id=${encodeURIComponent(id)}`);
   const memberUrl = id => url(`member/profile/?id=${encodeURIComponent(id)}`);
   const categoryLabel = key => ({event:'大会・イベント',info:'チームからのお知らせ',report:'活動レポート'}[key] || 'お知らせ');
@@ -92,11 +98,11 @@
     }
     news.sort((a,b) => b.date.localeCompare(a.date));
     const partners = []; // スポンサーが決まったらここに追加
-    const partnerHTML = partners.length ? partners.map(p => `<a class="partner-logo" href="${esc(p.url || '#')}" target="_blank" rel="noopener">${esc(p.name)}</a>`).join('') : '<span class="partner-empty">パートナー情報は決まり次第掲載します ☀</span>';
+    const partnerHTML = partners.length ? partners.map(p => { const href=externalHttpsUrl(p.url); return href ? `<a class="partner-logo" href="${esc(href)}" target="_blank" rel="noopener">${esc(p.name)}</a>` : `<span class="partner-logo">${esc(p.name)}</span>`; }).join('') : '<span class="partner-empty">パートナー情報は決まり次第掲載します ☀</span>';
 
     const partnerTop = document.getElementById('partner-logos');
     if (partnerTop) partnerTop.innerHTML = partnerHTML;
-    const sponsorHTML = partners.length ? partners.map(p => `<article class="sponsor-card"><div class="sponsor-logo">${esc(p.logo || '☀')}</div><h3>${esc(p.name)}</h3><p>${esc(p.description || '')}</p>${p.url ? `<a class="text-link" href="${esc(p.url)}" target="_blank" rel="noopener">公式サイト →</a>` : ''}</article>`).join('') : '<article class="sponsor-card sponsor-empty"><div class="sponsor-logo">☀</div><h3>SUPPORTING OUR COMMUNITY</h3><p>おひさまゲーム部の活動を応援してくださるスポンサー・パートナーを募集しています。</p><a class="text-link" href="'+url('sponsor/')+'">スポンサーについて →</a></article>';
+    const sponsorHTML = partners.length ? partners.map(p=>{ const href=externalHttpsUrl(p.url); return `<article class="sponsor-card"><div class="sponsor-logo">${esc(p.logo || '☀')}</div><h3>${esc(p.name)}</h3><p>${esc(p.description || '')}</p>${href ? `<a class="text-link" href="${esc(href)}" target="_blank" rel="noopener">公式サイト →</a>` : ''}</article>`; }).join('') : '<article class="sponsor-card sponsor-empty"><div class="sponsor-logo">☀</div><h3>SUPPORTING OUR COMMUNITY</h3><p>おひさまゲーム部の活動を応援してくださるスポンサー・パートナーを募集しています。</p><a class="text-link" href="'+url('sponsor/')+'">スポンサーについて →</a></article>';
     ['sponsor-cards','sponsor-page-grid'].forEach(id => { const el=document.getElementById(id); if(el) el.innerHTML=sponsorHTML; });
 
     const featured = news.filter(n => n.featured !== false).slice(0,5);
@@ -291,7 +297,7 @@
       const m=members.find(x=>x.id===id);
       const el=document.getElementById('member-profile');
       if(el && m) {
-        const socials=[m.x?`<a class="btn btn-outline" href="${esc(m.x)}" target="_blank" rel="noopener">X ↗</a>`:'',m.youtube?`<a class="btn btn-outline" href="${esc(m.youtube)}" target="_blank" rel="noopener">YouTube ↗</a>`:'',(m.links||[]).map(l=>`<a class="btn btn-outline" href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.label)} ↗</a>`).join('')].join('');
+        const socials=[externalHttpsUrl(m.x)?`<a class="btn btn-outline" href="${esc(externalHttpsUrl(m.x))}" target="_blank" rel="noopener">X ↗</a>`:'',externalHttpsUrl(m.youtube)?`<a class="btn btn-outline" href="${esc(externalHttpsUrl(m.youtube))}" target="_blank" rel="noopener">YouTube ↗</a>`:'',(m.links||[]).filter(l=>externalHttpsUrl(l.url)).map(l=>`<a class="btn btn-outline" href="${esc(externalHttpsUrl(l.url))}" target="_blank" rel="noopener">${esc(l.label)} ↗</a>`).join('')].join('');
         el.innerHTML=`<article class="profile-card"><div class="profile-top"><span class="profile-avatar">${esc(m.icon||'☀️')}</span><div><p class="eyebrow">OHISAMA GAMING CLUB MEMBER</p><h1>${esc(m.name)}</h1><p>${esc(m.nickname||'')}</p></div></div><div class="profile-fields"><div><small>好きなゲーム</small><b>${esc(m.games)}</b></div><div><small>趣味</small><b>${esc(m.hobbies)}</b></div><div><small>得意なこと</small><b>${esc(m.skills)}</b></div></div><div class="profile-bio"><h2>SELF INTRODUCTION</h2><p>${esc(m.bio)}</p></div><div class="profile-social">${socials || '<p class="muted">SNSリンクは本人の了承を得て掲載します。</p>'}</div></article><div class="center back-link"><a class="btn btn-outline" href="${url('member/')}">← メンバー一覧へ戻る</a></div>`;
       } else if(el) el.innerHTML='<p class="empty-state">プロフィールが見つかりません。</p>';
     }
