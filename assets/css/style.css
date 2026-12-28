@@ -117,3 +117,27 @@
  .blog-post-grid .blog-archive-photo img{border-radius:12px}
  .blog-post-grid .blog-archive-copy{padding:4px 2px}
 }
+
+
+/* HOME blog: four latest member posts plus the official post as the fifth card. */
+.home-blog-section .blog-rail{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:20px;align-items:start;overflow:visible;padding:0}
+.home-blog-section .blog-card{display:block;min-width:0;flex:initial;gap:0}
+.home-blog-section .blog-card:nth-child(even){margin-top:0}
+.home-blog-section .blog-photo{width:100%;aspect-ratio:3/4;margin:0 0 12px;border-radius:20px}
+.home-blog-section .blog-photo:before,.home-blog-section .blog-photo img{border-radius:20px}
+.home-blog-section .blog-photo>span:not(.blog-author-icon){font-size:clamp(34px,4vw,58px)}
+.home-blog-section .blog-photo .blog-author-icon{width:44px;height:44px;left:-7px;bottom:-8px;font-size:18px}
+.home-blog-section .blog-card-info{padding:8px 3px}
+.home-blog-section .blog-author-name{font-size:12px}
+.home-blog-section .blog-card-info h3{font-size:13px}
+@media(max-width:900px){
+ .home-blog-section .blog-rail{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(max-width:640px){
+ .home-blog-section .blog-rail{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px 14px;overflow:visible;padding:0}
+ .home-blog-section .blog-card{display:block;flex:initial}
+ .home-blog-section .blog-photo{width:100%;border-radius:15px}
+ .home-blog-section .blog-photo:before,.home-blog-section .blog-photo img{border-radius:15px}
+ .home-blog-section .blog-photo .blog-author-icon{width:36px;height:36px;left:-6px;bottom:-6px;font-size:15px}
+ .home-blog-section .blog-card-info{padding:8px 2px}
+}
