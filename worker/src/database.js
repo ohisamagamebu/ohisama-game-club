@@ -1514,6 +1514,7 @@ export async function processEnhancedMonitoringWorker(env, health) {
         UPDATE incidents SET monitoring_last_check_at=NOW(),updated_at=NOW()
         WHERE id=${incident.id}::uuid AND status='monitoring'
       `;
+      let monitoringReset=false;
       if(siteHealthy){
         if(Number(incident.monitoring_external_failure_count||0)>0){
           await tx.sql.exec`
@@ -1529,6 +1530,7 @@ export async function processEnhancedMonitoringWorker(env, health) {
               '{"signal":"external_site_healthy"}'::jsonb,true)
           `;
           notices.push({type:"site_recovered",incidentId:incident.id,summary:incident.summary});
+          monitoringReset=true;
         }
       }else{
         const failure=await tx.sql`
@@ -1582,7 +1584,7 @@ export async function processEnhancedMonitoringWorker(env, health) {
           notices.push({type:"discord_unhealthy",incidentId:incident.id,summary:incident.summary});
         }
       }
-      if(new Date(incident.monitoring_until).getTime()<=Date.now()&&discordHealthy&&siteHealthy){
+      if(!monitoringReset&&new Date(incident.monitoring_until).getTime()<=Date.now()&&discordHealthy&&siteHealthy){
         const done=await tx.sql`
           UPDATE incidents SET status='resolved',resolved_at=COALESCE(resolved_at,NOW()),updated_at=NOW()
           WHERE id=${incident.id}::uuid AND status='monitoring' RETURNING id
