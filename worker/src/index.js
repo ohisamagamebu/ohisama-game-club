@@ -4,7 +4,8 @@ import {
   listPublicBlogs,
   listPublicMembers,
   recordPublicBlogView,
-  listMyDrafts
+  listMyDrafts,
+  listPublicBlogStats
 } from "./database.js";
 
 const MAX_CLOCK_SKEW_SECONDS = 5 * 60;
@@ -86,6 +87,19 @@ async function readLimitedBody(request) {
   }
 }
 
+function isAdministratorInteraction(interaction, env) {
+  const permissions = interaction.member?.permissions;
+  try {
+    if (permissions && (BigInt(permissions) & (1n << 3n)) !== 0n) return true;
+  } catch {}
+  const roles = Array.isArray(interaction.member?.roles) ? interaction.member.roles : [];
+  const configured = [
+    ...(env.BLOG_ADMIN_ROLE_IDS || "").split(","),
+    ...(env.SERVER_ADMIN_ROLE_IDS || "").split(",")
+  ].map(value => value.trim()).filter(Boolean);
+  return roles.some(role => configured.includes(role));
+}
+
 async function handleDiscordInteraction(request, env, ctx) {
   const rawBody = await readLimitedBody(request);
   if (rawBody === null) return json({ error: "Request body is too large." }, 413);
@@ -102,6 +116,38 @@ async function handleDiscordInteraction(request, env, ctx) {
   }
 
   if (interaction.type === 1) return json({ type: 1 });
+
+  if (interaction.type === 2 && interaction.data?.name === "blog-stats") {
+    if (!isAdministratorInteraction(interaction, env)) {
+      return json({ type: 4, data: { content: "管理者専用機能です。", flags: 64 } });
+    }
+    if (!ctx?.waitUntil || !interaction.application_id || !interaction.token) {
+      return json({ type: 4, data: { content: "この操作を安全に処理できる実行環境がありません。", flags: 64 } });
+    }
+    const rawLimit = interaction.data.options?.find(option => option.name === "limit")?.value ?? 10;
+    const limit = Number.isInteger(rawLimit) ? Math.max(1, Math.min(20, rawLimit)) : 10;
+    const task = (async () => {
+      let content;
+      try {
+        const posts = await listPublicBlogStats(env, limit);
+        const lines = posts.map((post, index) =>
+          `${index + 1}. ${post.title} — ${post.author} / ${String(post.viewCount)}回\\nID: ${post.id}`
+        );
+        content = "📊 公開ブログ閲覧数ランキング（上位" + limit + "件）\\n\\n" + (lines.join("\\n\\n") || "公開記事はありません。");
+      } catch {
+        content = "ブログ閲覧数ランキングを取得できませんでした。データベース設定を確認してください。";
+      }
+      const url = `https://discord.com/api/v10/webhooks/${encodeURIComponent(interaction.application_id)}/${encodeURIComponent(interaction.token)}/messages/@original`;
+      const discordFetch = typeof env.DISCORD_API_FETCH === "function" ? env.DISCORD_API_FETCH : fetch;
+      await discordFetch(url, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ content, allowed_mentions: { parse: [] } })
+      }).catch(() => {});
+    })();
+    ctx.waitUntil(task);
+    return json({ type: 5, data: { flags: 64 } });
+  }
 
   if (interaction.type === 2 && interaction.data?.name === "blog-my-drafts") {
     const userId = interaction.member?.user?.id || interaction.user?.id;
