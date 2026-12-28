@@ -122,7 +122,7 @@ export async function recordPublicBlogView(env, identifier, token) {
 
 export async function listMyDrafts(env, actorId, limit = 20, offset = 0) {
   if (typeof actorId !== "string" || !/^\\d{5,25}$/.test(actorId)) {
-    throw new Error("INVALID_DISCORD_USER_ID");
+  if (!/^\d{5,25}$/.test(actorId)) throw new Error("INVALID_DISCORD_USER_ID");
   }
   const safeLimit = Math.max(1, Math.min(20, Number(limit) || 20));
   const safeOffset = Math.max(0, Math.min(1_000_000, Number(offset) || 0));
