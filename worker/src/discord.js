@@ -84,3 +84,47 @@ export async function editBlogReviewMessage(env, channelId, messageId, content) 
     allowed_mentions: { parse: [] }
   });
 }
+
+
+export async function sendEmergencyReleaseCard(env, request) {
+  const channelId=env.ADMIN_REVIEW_CHANNEL_ID;
+  if(typeof channelId!=="string"||!/^\\d{5,25}$/.test(channelId)) throw new Error("ADMIN_REVIEW_CHANNEL_ID_NOT_CONFIGURED");
+  const reason=String(request?.request_details?.reason||"未記録").slice(0,1000);
+  const message=await discordRequest(env, `/channels/${channelId}/messages`, "POST", {
+    embeds:[{
+      color:0x2f80ed,
+      title:"緊急停止の解除申請",
+      description:"別の管理者による承認が必要です。安全確認済みの申請です。",
+      fields:[
+        {name:"申請者ID",value:String(request.requested_by_discord_id),inline:true},
+        {name:"期限",value:new Date(request.expires_at).toLocaleString("ja-JP",{timeZone:"Asia/Tokyo"}),inline:true},
+        {name:"復旧理由・安全確認",value:reason}
+      ]
+    }],
+    components:[{
+      type:1,
+      components:[
+        {type:2,style:3,label:"解除を承認",custom_id:"emergency:release:approve:"+request.id},
+        {type:2,style:4,label:"却下",custom_id:"emergency:release:reject:"+request.id}
+      ]
+    }],
+    allowed_mentions:{parse:[]}
+  });
+  return {channelId,messageId:message.id};
+}
+
+export async function editEmergencyReleaseCard(env, channelId, messageId, status) {
+  if(!/^\\d{5,25}$/.test(String(channelId||""))||!/^\\d{5,25}$/.test(String(messageId||""))) {
+    throw new Error("INVALID_DISCORD_MESSAGE_REFERENCE");
+  }
+  const labels={
+    approved:"解除承認済み・システム再開",
+    rejected:"解除申請は却下されました。",
+    expired:"解除申請は期限切れです。"
+  };
+  return discordRequest(env,`/channels/${channelId}/messages/${messageId}`,"PATCH",{
+    content:labels[status]||"解除申請は処理されました。",
+    components:[],
+    allowed_mentions:{parse:[]}
+  });
+}
