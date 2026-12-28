@@ -810,24 +810,24 @@ export async function claimBlogReviewNotifications(env, batchSize = 10) {
 
 export async function completeBlogReviewNotification(env, postId) {
   const db = database(env);
-  await db.sql`
+  await db.sql.exec`
     UPDATE blog_review_notification_outbox
     SET status = 'sent', lease_until = NULL, sent_at = NOW(),
         last_error = NULL, updated_at = NOW()
     WHERE post_id = ${postId}::uuid
-  `.exec;
+  `;
 }
 
 export async function retryBlogReviewNotification(env, postId, error) {
   const safeError = String(error?.message || error || "Notification delivery failed").slice(0, 500);
   const db = database(env);
-  await db.sql`
+  await db.sql.exec`
     UPDATE blog_review_notification_outbox
     SET status = 'pending', lease_until = NULL,
         next_attempt_at = NOW() + INTERVAL '5 minutes',
         last_error = ${safeError}, updated_at = NOW()
     WHERE post_id = ${postId}::uuid AND status <> 'sent'
-  `.exec;
+  `;
 }
 
 export async function publishDueScheduledPosts(env, batchSize = 20) {
