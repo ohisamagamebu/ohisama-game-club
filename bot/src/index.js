@@ -16,8 +16,14 @@ app.use((req,res,next)=>{
   if(req.method==='OPTIONS') return res.sendStatus(204); next();
 });
 app.get('/health',async(_req,res)=>{
-  try{await healthCheck();res.json({status:'ok',bot:client.isReady()?'online':'starting',database:'connected'});}
-  catch{res.status(503).json({status:'degraded',bot:client.isReady()?'online':'starting',database:'disconnected'});}
+  const botOnline=client.isReady();
+  try{
+    await healthCheck();
+    if(!botOnline) return res.status(503).json({status:'degraded',bot:'offline',database:'connected'});
+    return res.json({status:'ok',bot:'online',database:'connected'});
+  }catch{
+    return res.status(503).json({status:'degraded',bot:botOnline?'online':'offline',database:'disconnected'});
+  }
 });
 app.get('/api/blogs',async(req,res)=>{
   const parseInteger=(value,fallback)=> {
@@ -136,6 +142,16 @@ client.on(Events.InteractionCreate,async i=>{
 });
 client.once(Events.ClientReady,c=>console.log('Discord bot ready: '+c.user.tag));
 client.on(Events.Error,e=>console.error('[discord]',e));
-app.listen(config.port,()=>console.log('Public API listening on port '+config.port));
+const server=app.listen(config.port,()=>console.log('Public API listening on port '+config.port));
+let shuttingDown=false;
+async function shutdown(signal){
+  if(shuttingDown) return;
+  shuttingDown=true;
+  console.log('Received '+signal+'; shutting down gracefully.');
+  client.destroy();
+  await new Promise(resolve=>server.close(resolve));
+  await pool.end();
+}
+process.once('SIGTERM',()=>shutdown('SIGTERM').catch(error=>{console.error('[shutdown]',error);process.exitCode=1;}));
+process.once('SIGINT',()=>shutdown('SIGINT').catch(error=>{console.error('[shutdown]',error);process.exitCode=1;}));
 await client.login(config.discordToken);
-process.on('SIGTERM',async()=>{await pool.end();client.destroy();process.exit(0);});
