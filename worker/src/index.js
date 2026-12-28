@@ -1,4 +1,13 @@
+import {
+  checkDatabase,
+  getPublicBlog,
+  listPublicBlogs,
+  listPublicMembers
+} from "./database.js";
+
 const MAX_CLOCK_SKEW_SECONDS = 5 * 60;
+const MAX_BLOG_LIMIT = 50;
+const MAX_BLOG_OFFSET = 1_000_000;
 
 function json(data, status = 200, headers = {}) {
   return new Response(JSON.stringify(data), {
@@ -25,7 +34,7 @@ async function verifyDiscordRequest(request, rawBody, publicKeyHex) {
   const publicKey = fromHex(publicKeyHex);
   const signature = fromHexSignature(request.headers.get("X-Signature-Ed25519"));
   const timestamp = request.headers.get("X-Signature-Timestamp");
-  if (!publicKey || !signature || !timestamp || !/^\d{1,16}$/.test(timestamp)) return false;
+  if (!publicKey || !signature || !timestamp || !/^\\d{1,16}$/.test(timestamp)) return false;
 
   const timestampSeconds = Number(timestamp);
   if (!Number.isSafeInteger(timestampSeconds) ||
@@ -53,11 +62,8 @@ async function handleDiscordInteraction(request, env) {
     return json({ error: "Invalid JSON payload." }, 400);
   }
 
-  // Discord endpoint validation handshake.
   if (interaction.type === 1) return json({ type: 1 });
 
-  // Command and component handlers are added in the migration stages.
-  // Never acknowledge an action as completed until its database transaction succeeds.
   return json({
     type: 4,
     data: {
@@ -67,33 +73,98 @@ async function handleDiscordInteraction(request, env) {
   });
 }
 
+function parsePageInteger(value, fallback) {
+  if (value === null) return fallback;
+  if (!/^\\d+$/.test(value)) return null;
+  const parsed = Number(value);
+  return Number.isSafeInteger(parsed) ? parsed : null;
+}
+
+function corsHeaders(request, env) {
+  const origin = request.headers.get("Origin");
+  const headers = { "Vary": "Origin" };
+  if (origin && origin === (env.PUBLIC_SITE_ORIGIN || "https://ohisamagamebu.github.io")) {
+    headers["Access-Control-Allow-Origin"] = origin;
+    headers["Access-Control-Allow-Methods"] = "GET, OPTIONS";
+    headers["Access-Control-Allow-Headers"] = "Content-Type";
+  }
+  return headers;
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    const cors = corsHeaders(request, env);
+
+    if (request.method === "OPTIONS") {
+      return new Response(null, { status: 204, headers: cors });
+    }
 
     if (url.pathname === "/health" && request.method === "GET") {
       const configured = Boolean(env.DISCORD_PUBLIC_KEY && env.DATABASE_URL);
-      return json({
-        status: configured ? "configured" : "needs_configuration",
-        discordEndpoint: Boolean(env.DISCORD_PUBLIC_KEY),
-        database: Boolean(env.DATABASE_URL),
-        note: "Configuration presence only; connectivity and feature readiness are not yet verified."
-      }, configured ? 200 : 503, { "cache-control": "no-store" });
+      if (!configured) {
+        return json({
+          status: "needs_configuration",
+          discordEndpoint: Boolean(env.DISCORD_PUBLIC_KEY),
+          database: Boolean(env.DATABASE_URL)
+        }, 503, { "cache-control": "no-store" });
+      }
+      try {
+        await checkDatabase(env);
+        return json({ status: "ok", discordEndpoint: true, database: "connected" }, 200, { "cache-control": "no-store" });
+      } catch {
+        return json({ status: "degraded", discordEndpoint: true, database: "disconnected" }, 503, { "cache-control": "no-store" });
+      }
     }
 
     if (url.pathname === "/discord/interactions" && request.method === "POST") {
       return handleDiscordInteraction(request, env);
     }
-
     if (url.pathname === "/discord/interactions") {
       return new Response("Method Not Allowed", { status: 405, headers: { allow: "POST" } });
     }
 
-    return json({ error: "Not Found" }, 404);
+    if (url.pathname === "/api/members" && request.method === "GET") {
+      try {
+        const items = await listPublicMembers(env);
+        return json({ items }, 200, { ...cors, "cache-control": "no-store" });
+      } catch {
+        return json({ error: "メンバー一覧を取得できませんでした。" }, 500, cors);
+      }
+    }
+
+    if (url.pathname === "/api/blogs" && request.method === "GET") {
+      const limit = parsePageInteger(url.searchParams.get("limit"), 10);
+      const offset = parsePageInteger(url.searchParams.get("offset"), 0);
+      if (limit === null || limit < 1 || limit > MAX_BLOG_LIMIT ||
+          offset === null || offset > MAX_BLOG_OFFSET) {
+        return json({ error: "limitは1〜50、offsetは0〜1,000,000の整数で指定してください。" }, 400, cors);
+      }
+      try {
+        const items = await listPublicBlogs(env, limit, offset);
+        return json({ items, limit, offset }, 200, { ...cors, "cache-control": "no-store" });
+      } catch {
+        return json({ error: "ブログ一覧を取得できませんでした。" }, 500, cors);
+      }
+    }
+
+    const blogMatch = url.pathname.match(/^\\/api\\/blogs\\/([^/]+)$/);
+    if (blogMatch && request.method === "GET") {
+      let identifier;
+      try { identifier = decodeURIComponent(blogMatch[1]); } catch { return json({ error: "記事IDが不正です。" }, 400, cors); }
+      if (!identifier || identifier.length > 200) return json({ error: "記事IDが不正です。" }, 400, cors);
+      try {
+        const post = await getPublicBlog(env, identifier);
+        return post ? json(post, 200, { ...cors, "cache-control": "no-store" }) : json({ error: "Not Found" }, 404, cors);
+      } catch {
+        return json({ error: "ブログ記事を取得できませんでした。" }, 500, cors);
+      }
+    }
+
+    return json({ error: "Not Found" }, 404, cors);
   },
 
   async scheduled(_event, _env, _ctx) {
-    // Scheduled publishing, backup retention and recovery monitoring will be
-    // migrated here after their database operations are made Worker-compatible.
+    // Publishing, backups and incident monitoring are migrated in later stages.
   }
 };
