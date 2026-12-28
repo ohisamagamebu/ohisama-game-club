@@ -590,6 +590,13 @@ export async function rejectPendingBlog(env, postId, approverId, reason) {
     `.collect();
     if (!locked[0]) throw new Error("処理できません。記事が存在しないか、既に処理済みです。");
     if (locked[0].authorId === approverId) throw new Error("投稿者本人は自分の記事を承認・却下できません。");
+    const latestEdit = await tx.sql`
+      SELECT editor_discord_id AS "editorId" FROM blog_post_versions
+      WHERE post_id = ${postId}::uuid ORDER BY id DESC LIMIT 1
+    `.collect();
+    if (latestEdit[0]?.editorId === approverId) {
+      throw new Error("記事を編集した管理者は、その編集内容を自分で却下できません。別の管理者に依頼してください。");
+    }
     const updated = await tx.sql`
       UPDATE blog_posts
       SET status = 'rejected', rejection_reason = ${cleanReason},
