@@ -196,3 +196,24 @@ test("emergency release request requires a valid actor and reason before databas
   await assert.rejects(decideEmergencyReleaseWorker({}, "invalid", "123456789012345678", "approve"), /解除申請IDの形式/);
   await assert.rejects(decideEmergencyReleaseWorker({}, "00000000-0000-4000-8000-000000000001", "123456789012345678", "other"), /解除申請の判断が不正/);
 });
+
+
+test("website member writes validate fields, identifiers, and social URL hosts before database access", async () => {
+  const { createWebsiteMemberWorker, updateWebsiteMemberWorker, setWebsiteMemberActiveWorker } = await import("../src/database.js");
+  const actorId = "123456789012345678";
+  await assert.rejects(createWebsiteMemberWorker({}, {
+    actorId, fields: { name: "" }
+  }), /名前を入力してください/);
+  await assert.rejects(createWebsiteMemberWorker({}, {
+    actorId, fields: { name: "メンバー", xUrl: "https://example.com/profile" }
+  }), /許可されたHTTPS URL/);
+  await assert.rejects(createWebsiteMemberWorker({}, {
+    actorId: "bad-id", fields: { name: "メンバー" }
+  }), /操作担当者を確認できません/);
+  await assert.rejects(updateWebsiteMemberWorker({}, {
+    actorId, memberId: "invalid", fields: { name: "変更後" }
+  }), /メンバーIDの形式/);
+  await assert.rejects(setWebsiteMemberActiveWorker({}, {
+    actorId, memberId: "member-0123456789ab", active: "true"
+  }), /公開状態を確認できません/);
+});
