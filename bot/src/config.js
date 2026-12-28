@@ -8,7 +8,7 @@ const publicSiteHealthUrl = process.env.PUBLIC_SITE_HEALTH_URL || '';
 if (publicSiteHealthUrl) {
   let parsed;
   try { parsed = new URL(publicSiteHealthUrl); } catch { throw new Error('PUBLIC_SITE_HEALTH_URL must be a valid HTTPS URL.'); }
-  if (parsed.protocol !== 'https:') throw new Error('PUBLIC_SITE_HEALTH_URL must use HTTPS.');
+  if (parsed.protocol !== 'https:' || parsed.username || parsed.password) throw new Error('PUBLIC_SITE_HEALTH_URL must use HTTPS without embedded credentials.');
 }
 const csv = value => (value || '').split(',').map(x => x.trim()).filter(Boolean);
 export const config = Object.freeze({
