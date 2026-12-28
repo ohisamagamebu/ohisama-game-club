@@ -7,7 +7,7 @@ import {audit} from './services/audit.js';
 import {addDraftImage,approvePost,editPostForReapproval,listMyDrafts,publishDueScheduledPosts,rejectPost,removeDraftImage,replaceDraftImage,saveDraft,submitDraftForApproval,submitPost,updateDraft} from './services/blog.js';
 import {issueOtpChallenge,invalidateOtpChallenge,verifyOtpChallenge} from './services/otp.js';
 import {grantRecoveryProxy,hasProxyPermission,listProxyDelegations,revokeProxyDelegation} from './services/delegations.js';
-import {approveRecoveryTask,completeRecoveryTask,createRecoveryTask,listRecoveryTasks,testRecoveryTask,updateRecoveryTask} from './services/recovery.js';
+import {approveRecoveryTask,assignRecoveryTask,completeRecoveryTask,createRecoveryTask,listRecoveryTasks,testRecoveryTask,updateRecoveryTask} from './services/recovery.js';
 import {createAutomaticBackup,createManualBackup,expireOldBackups,listBackups,previewBackupRestore,verifyBackup} from './services/backups.js';
 
 const client=new Client({intents:[GatewayIntentBits.Guilds,GatewayIntentBits.GuildMembers]});
@@ -378,6 +378,15 @@ client.on(Events.InteractionCreate,async i=>{
       const task=await createRecoveryTask({title:i.options.getString('title',true),description:i.options.getString('description')||'',severity:i.options.getString('severity',true),assigneeId:i.options.getUser('assignee')?.id,actorId:i.user.id});
       await adminLog('RECOVERY TASK CREATED: '+task.id+' by '+i.user.id);
       return i.editReply('復旧タスクを作成しました。\nID：'+task.id+'\n期限：'+new Date(task.due_at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})+'\n担当：'+(i.options.getUser('assignee')?.tag||'未割当'));
+    }
+    if(i.isChatInputCommand()&&i.commandName==='recovery-task-assign'){
+      if(!isAdmin(i))return i.reply({content:'担当者の割り当ては管理者専用です。',ephemeral:true});
+      await i.deferReply({ephemeral:true});
+      const target=i.options.getUser('assignee',true);
+      if(target.bot)return i.editReply('Botアカウントは担当者にできません。');
+      const task=await assignRecoveryTask({taskId:i.options.getString('task-id',true),assigneeId:target.id,actorId:i.user.id});
+      await adminLog('RECOVERY TASK ASSIGNED: '+task.id+' to '+target.id+' by '+i.user.id);
+      return i.editReply('担当者を割り当てました。タスクID：'+task.id+' / 担当：'+target.tag);
     }
     if(i.isChatInputCommand()&&i.commandName==='recovery-task-list'){
       if(!isAdmin(i)&&!await hasProxyPermission(i.user.id,'recovery:tasks'))return i.reply({content:'復旧タスク閲覧権限が必要です。',ephemeral:true});
