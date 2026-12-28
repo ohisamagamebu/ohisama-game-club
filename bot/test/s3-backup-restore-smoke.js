@@ -76,6 +76,13 @@ try {
     assert.ok(stillThere.Body, 'dry-run must preserve the orphan candidate');
     const cleanup = await cleanupOrphanedBlogImages({ actorId: 'ci-image-cleanup-admin', execute: true, minimumAgeHours: 24, now: testNow });
     assert.equal(cleanup.deletedCount, 1, 'confirmed cleanup must delete the old orphan only');
+    assert.equal(cleanup.failedCount, 0, 'successful cleanup must report no failed deletions');
+    const cleanupAudit = await pool.query(
+      "SELECT success,after_state FROM audit_logs WHERE actor_discord_id='ci-image-cleanup-admin' AND action='blog.images_cleanup' ORDER BY id DESC LIMIT 1"
+    );
+    assert.equal(cleanupAudit.rows[0]?.success, true, 'successful cleanup must be audited as successful');
+    assert.equal(Number(cleanupAudit.rows[0]?.after_state?.deleted), 1, 'audit must record the deleted object count');
+    assert.equal(Number(cleanupAudit.rows[0]?.after_state?.failed), 0, 'audit must record zero failures');
     await assert.rejects(client.send(new GetObjectCommand({ Bucket: bucket, Key: orphanKey })));
     const preserved = await client.send(new GetObjectCommand({ Bucket: bucket, Key: referencedKey }));
     assert.ok(preserved.Body, 'referenced blog images must never be deleted');
