@@ -69,15 +69,16 @@ app.get('/api/blogs/:identifier',async(req,res)=>{
 });
 const consumeBlogViewRequest = createFixedWindowRateLimiter({ limit: 20, windowMs: 60_000, maxKeys: 10000 });
 app.post('/api/blogs/:identifier/view',async(req,res)=>{
+  const origin=req.headers.origin;
+  if(origin&&origin!==config.publicSiteOrigin)return res.sendStatus(403);
+  const visitorId=req.body?.visitorId;
+  if(typeof visitorId!=='string')return res.status(400).json({error:'閲覧セッションIDが必要です。'});
+  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(visitorId))return res.status(400).json({error:'閲覧セッションIDの形式が正しくありません。'});
   const rate = consumeBlogViewRequest(req.ip || req.socket.remoteAddress);
   if (!rate.allowed) {
     res.setHeader('Retry-After', String(rate.retryAfterSeconds));
     return res.status(429).json({error:'閲覧記録の送信回数が上限に達しました。しばらくしてから再試行してください。'});
   }
-  const origin=req.headers.origin;
-  if(origin&&origin!==config.publicSiteOrigin)return res.sendStatus(403);
-  const visitorId=req.body?.visitorId;
-  if(typeof visitorId!=='string')return res.status(400).json({error:'閲覧セッションIDが必要です。'});
   try{
     const result=await recordPublishedBlogView(req.params.identifier,visitorId);
     if(!result.found)return res.sendStatus(404);
