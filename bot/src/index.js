@@ -5,7 +5,7 @@ import {config} from './config.js';
 import {pool,query,healthCheck} from './db.js';
 import {audit} from './services/audit.js';
 import {getPublishedBlogPost,listPublishedBlogStats,recordPublishedBlogView} from './services/blog-public.js';
-import {addDraftImage,approvePost,editPostForReapproval,listMyDrafts,publishDueScheduledPosts,requestRepublishPost,rejectPost,removeDraftImage,replaceDraftImage,saveDraft,submitDraftForApproval,submitPost,unpublishPost,updateDraft} from './services/blog.js';
+import {addDraftImage,approvePost,cleanupOrphanedBlogImages,editPostForReapproval,listMyDrafts,publishDueScheduledPosts,requestRepublishPost,rejectPost,removeDraftImage,replaceDraftImage,saveDraft,submitDraftForApproval,submitPost,unpublishPost,updateDraft} from './services/blog.js';
 import {issueOtpChallenge,invalidateOtpChallenge,verifyOtpChallenge} from './services/otp.js';
 import {grantRecoveryProxy,hasProxyPermission,listProxyDelegations,revokeProxyDelegation} from './services/delegations.js';
 import {approveRecoveryTask,assignRecoveryTask,completeRecoveryTask,createIncident,createRecoveryTask,getRecoveryReport,listIncidents,listRecoveryTaskAssignments,listRecoveryTasks,processRecoveryTaskDeadlines,testRecoveryTask,updateIncident,updateRecoveryTask} from './services/recovery.js';
@@ -697,6 +697,15 @@ client.on(Events.InteractionCreate,async i=>{
         memberId:i.options.getString('member-id',true),active:i.options.getBoolean('active',true)
       });
     }
+    if(i.isChatInputCommand()&&i.commandName==='blog-image-cleanup'){
+      if(!isAdmin(i))return i.reply({content:'画像ストレージの整理は管理者専用です。',ephemeral:true});
+      const execute=i.options.getBoolean('execute',true);
+      if(execute)return startAdminActionOtp(i,'blog_image_cleanup',{minimumAgeHours:24});
+      await i.deferReply({ephemeral:true});
+      const result=await cleanupOrphanedBlogImages({execute:false,minimumAgeHours:24});
+      const samples=result.sampleKeys.length?'\n候補例：\n'+result.sampleKeys.map(key=>'・'+key).join('\n'):'';
+      return i.editReply('画像整理の確認結果（削除なし）\n調査：'+result.scanned+'件\n未参照・24時間以上経過：'+result.orphanCount+'件'+samples+'\n実際の削除には execute:true と本人確認が必要です。');
+    }
     if(i.isChatInputCommand()&&i.commandName==='blog-stats'){
       if(!isAdmin(i))return i.reply({content:'閲覧数ランキングは管理者専用です。',ephemeral:true});
       await i.deferReply({ephemeral:true});
@@ -894,6 +903,11 @@ client.on(Events.InteractionCreate,async i=>{
         const member=await setWebsiteMemberActive({memberId:payload.memberId,active:payload.active,actorId:i.user.id});
         await adminLog('WEBSITE MEMBER STATUS: '+member.id+' active='+member.active+' by '+i.user.id);
         return i.editReply('本人確認が完了し、公開状態を'+(member.active?'公開':'非公開')+'に変更しました。\n'+member.name+' ('+member.id+')');
+      }
+      if(verification.action==='admin_blog_image_cleanup'){
+        const result=await cleanupOrphanedBlogImages({actorId:i.user.id,execute:true,minimumAgeHours:payload.minimumAgeHours||24});
+        await adminLog('BLOG IMAGE CLEANUP: scanned='+result.scanned+' orphaned='+result.orphanCount+' deleted='+result.deletedCount+' by '+i.user.id);
+        return i.editReply('本人確認が完了し、古い未参照画像を整理しました。\n調査：'+result.scanned+'件\n候補：'+result.orphanCount+'件\n削除：'+result.deletedCount+'件');
       }
       if(verification.action==='admin_blog_approve'){
         const post=await approvePost(payload.postId,i.user.id);
