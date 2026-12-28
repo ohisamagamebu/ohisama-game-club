@@ -20,7 +20,7 @@ async function uploadImage(file, postId, position){
   if(body.length>maxBytes) throw new Error('画像サイズが上限を超えています。');
   const key='posts/'+postId+'/'+String(position+1).padStart(2,'0')+'-'+randomUUID()+'.'+types[file.contentType];
   await s3.send(new PutObjectCommand({Bucket:config.s3Bucket,Key:key,Body:body,ContentType:file.contentType,CacheControl:'public, max-age=31536000, immutable'}));
-  const publicBase=config.s3Endpoint.replace(/\\/storage\\/v1\\/s3\\/?$/,'').replace(/\\/$/,'');
+  const publicBase=config.s3Endpoint.replace(/\/storage\/v1\/s3\/?$/,'').replace(/\/$/,'');
   const url=publicBase+'/storage/v1/object/public/'+config.s3Bucket+'/'+key;
   return {key,url,contentType:file.contentType,size:body.length,position};
 }
