@@ -1,12 +1,62 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import worker from "../src/index.js";
 
-// The deployed Worker uses WebCrypto Ed25519 verification. These tests cover
-// the deterministic hex decoders indirectly through malformed request rejection
-// in a local Worker runtime; full signed-request tests are added with the
-// integration harness.
-test("worker entrypoint exports fetch and scheduled handlers", async () => {
-  const worker = await import("../src/index.js");
-  assert.equal(typeof worker.default.fetch, "function");
-  assert.equal(typeof worker.default.scheduled, "function");
+const hex = (bytes) => [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
+
+async function signedRequest(payload, keyPair) {
+  const body = JSON.stringify(payload);
+  const timestamp = String(Math.floor(Date.now() / 1000));
+  const signature = await crypto.subtle.sign(
+    { name: "Ed25519" },
+    keyPair.privateKey,
+    new TextEncoder().encode(timestamp + body)
+  );
+  return new Request("https://worker.example/discord/interactions", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "X-Signature-Ed25519": hex(signature),
+      "X-Signature-Timestamp": timestamp
+    },
+    body
+  });
+}
+
+test("worker exports fetch and scheduled handlers", () => {
+  assert.equal(typeof worker.fetch, "function");
+  assert.equal(typeof worker.scheduled, "function");
+});
+
+test("Discord PING is answered with PONG after signature verification", async () => {
+  const pair = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
+  const publicKey = hex(await crypto.subtle.exportKey("raw", pair.publicKey));
+  const request = await signedRequest({ type: 1 }, pair);
+  const response = await worker.fetch(request, { DISCORD_PUBLIC_KEY: publicKey });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { type: 1 });
+});
+
+test("invalid Discord signature is rejected", async () => {
+  const response = await worker.fetch(new Request("https://worker.example/discord/interactions", {
+    method: "POST",
+    headers: { "content-type": "application/json", "X-Signature-Ed25519": "0".repeat(128), "X-Signature-Timestamp": String(Math.floor(Date.now() / 1000)) },
+    body: JSON.stringify({ type: 1 })
+  }), { DISCORD_PUBLIC_KEY: "0".repeat(64) });
+  assert.equal(response.status, 401);
+});
+
+test("stale Discord interaction timestamp is rejected", async () => {
+  const pair = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
+  const publicKey = hex(await crypto.subtle.exportKey("raw", pair.publicKey));
+  const body = JSON.stringify({ type: 1 });
+  const timestamp = String(Math.floor(Date.now() / 1000) - 3600);
+  const signature = await crypto.subtle.sign({ name: "Ed25519" }, pair.privateKey, new TextEncoder().encode(timestamp + body));
+  const request = new Request("https://worker.example/discord/interactions", {
+    method: "POST",
+    headers: { "content-type": "application/json", "X-Signature-Ed25519": hex(signature), "X-Signature-Timestamp": timestamp },
+    body
+  });
+  const response = await worker.fetch(request, { DISCORD_PUBLIC_KEY: publicKey });
+  assert.equal(response.status, 401);
 });
