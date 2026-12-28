@@ -19,6 +19,25 @@ export const commands = [
     .addStringOption(o=>o.setName('body1').setDescription('新しい本文1/3').setMaxLength(4000).setRequired(true))
     .addStringOption(o=>o.setName('body2').setDescription('新しい本文2/3').setMaxLength(4000))
     .addStringOption(o=>o.setName('body3').setDescription('新しい本文3/3').setMaxLength(2000)),
+
+  new SlashCommandBuilder().setName('blog-draft').setDescription('ブログの下書きを保存します')
+    .addStringOption(o=>o.setName('title').setDescription('タイトル（100文字以内）').setMaxLength(100).setRequired(true))
+    .addStringOption(o=>o.setName('body1').setDescription('本文1/3（最大4,000文字）').setMaxLength(4000).setRequired(true))
+    .addStringOption(o=>o.setName('body2').setDescription('本文2/3（最大4,000文字）').setMaxLength(4000))
+    .addStringOption(o=>o.setName('body3').setDescription('本文3/3（最大2,000文字）').setMaxLength(2000))
+    .addAttachmentOption(o=>o.setName('photo1').setDescription('写真1'))
+    .addAttachmentOption(o=>o.setName('photo2').setDescription('写真2'))
+    .addAttachmentOption(o=>o.setName('photo3').setDescription('写真3'))
+    .addAttachmentOption(o=>o.setName('photo4').setDescription('写真4'))
+    .addAttachmentOption(o=>o.setName('photo5').setDescription('写真5'))
+    .addAttachmentOption(o=>o.setName('photo6').setDescription('写真6'))
+    .addAttachmentOption(o=>o.setName('photo7').setDescription('写真7'))
+    .addAttachmentOption(o=>o.setName('photo8').setDescription('写真8'))
+    .addAttachmentOption(o=>o.setName('photo9').setDescription('写真9'))
+    .addAttachmentOption(o=>o.setName('photo10').setDescription('写真10')),
+  new SlashCommandBuilder().setName('blog-my-drafts').setDescription('自分のブログ下書きを一覧表示します'),
+  new SlashCommandBuilder().setName('blog-submit-draft').setDescription('保存した下書きを承認申請へ送ります')
+    .addStringOption(o=>o.setName('post-id').setDescription('下書きID').setRequired(true)),
   new SlashCommandBuilder().setName('blog-submit').setDescription('ブログ記事を承認申請します')
     .addStringOption(o=>o.setName('title').setDescription('タイトル（100文字以内）').setMaxLength(100).setRequired(true))
     .addStringOption(o=>o.setName('body1').setDescription('本文1/3（最大4,000文字）').setMaxLength(4000).setRequired(true))
