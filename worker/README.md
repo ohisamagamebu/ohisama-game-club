@@ -21,6 +21,8 @@ tests pass.
 - Cloudinary image adapter with signed uploads, strict Discord CDN host
   validation, MIME/magic-byte checks, 8 MB per-image limit, and cleanup after
   database transaction failure.
+- Incident creation/updates, enhanced-monitoring guardrails, recovery task assignment/history, assignee-only progress/completion, independent retesting, and OTP-protected final approval.
+- Emergency-stop activation/status, recovery-progress updates, time-limited delegated recovery scopes with OTP-protected grant/revoke, and recent audit-log lookup.
 - Database health check and unit tests for signatures, API routes,
   authorization, storage validation, OTP, and scheduled handlers.
 
