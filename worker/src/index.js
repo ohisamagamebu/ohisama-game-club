@@ -1,4 +1,10 @@
 import {
+  sendBlogReviewMessage,
+  sendUserDirectMessage,
+  sendAdminOtpDirectMessage,
+  editBlogReviewMessage
+} from "./discord.js";
+import {
   checkDatabase,
   getPublicBlog,
   listPublicBlogs,
@@ -10,7 +16,14 @@ import {
   updateBlogDraft,
   addDraftImage,
   replaceDraftImage,
-  removeDraftImage
+  removeDraftImage,
+  submitDraftForApproval,
+  getBlogReviewData,
+  approvePendingBlog,
+  rejectPendingBlog,
+  issueOtpChallenge,
+  invalidateOtpChallenge,
+  verifyOtpChallenge
 } from "./database.js";
 
 const MAX_CLOCK_SKEW_SECONDS = 5 * 60;
@@ -103,6 +116,59 @@ function isAdministratorInteraction(interaction, env) {
     ...(env.SERVER_ADMIN_ROLE_IDS || "").split(",")
   ].map(value => value.trim()).filter(Boolean);
   return roles.some(role => configured.includes(role));
+}
+
+async function editOriginalInteraction(env, interaction, content, components = []) {
+  const url = `https://discord.com/api/v10/webhooks/${encodeURIComponent(interaction.application_id)}/${encodeURIComponent(interaction.token)}/messages/@original`;
+  const fetcher = typeof env.DISCORD_API_FETCH === "function" ? env.DISCORD_API_FETCH : fetch;
+  await fetcher(url, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ content, components, allowed_mentions: { parse: [] } })
+  }).catch(() => {});
+}
+
+function interactionTextInput(interaction, customId) {
+  for (const row of interaction.data?.components || []) {
+    for (const component of row.components || []) {
+      if (component.custom_id === customId) return String(component.value || "");
+    }
+  }
+  return "";
+}
+
+async function startBlogApprovalOtp(env, interaction, ctx, action, payload) {
+  if (!ctx?.waitUntil || !interaction.application_id || !interaction.token) {
+    return json({ type: 4, data: { content: "この操作を安全に処理できる実行環境がありません。", flags: 64 } });
+  }
+  const task = (async () => {
+    let content;
+    let components = [];
+    let challenge;
+    try {
+      challenge = await issueOtpChallenge(env, {
+        userId: interaction.member?.user?.id || interaction.user?.id,
+        action,
+        payload
+      });
+      await sendAdminOtpDirectMessage(env, interaction.member?.user?.id || interaction.user?.id, challenge.code, action);
+      content = "本人確認コードをDMへ送信しました。5分以内に入力してください。コードは1時間に最大4回発行できます。";
+      components = [{
+        type: 1,
+        components: [{ type: 2, style: 1, label: "確認コードを入力", custom_id: "otp:verify:" + challenge.id }]
+      }];
+    } catch (error) {
+      if (challenge?.id) await invalidateOtpChallenge(env, challenge.id, interaction.member?.user?.id || interaction.user?.id).catch(() => {});
+      content = error?.message === "DISCORD_BOT_TOKEN_NOT_CONFIGURED"
+        ? "Bot Tokenの設定がまだ完了していません。"
+        : error?.message === "OTP_PEPPER_NOT_CONFIGURED"
+          ? "本人確認の設定がまだ完了していません。"
+          : "本人確認コードを発行・送信できませんでした。DM受信設定と管理者設定を確認してください。";
+    }
+    await editOriginalInteraction(env, interaction, content, components);
+  })();
+  ctx.waitUntil(task);
+  return json({ type: 5, data: { flags: 64 } });
 }
 
 async function handleDiscordInteraction(request, env, ctx) {
