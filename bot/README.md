@@ -19,6 +19,7 @@ Discordで投稿を受け付け、管理者の承認後に公開するBot/APIで
 - 却下理由入力と投稿者DM通知
 - 管理パネルの承認待ち件数・公開件数・稼働状況
 - 緊急停止・状態確認・復旧進捗更新（`/emergency-stop`、`/emergency-status`、`/recovery-progress`）
+- 重要操作のDMワンタイム確認コード（5分期限・3回失敗で無効・1時間4回まで発行・HMACハッシュ保存）
 - 緊急停止解除申請と別管理者1名による承認、自己承認防止、24時間期限
 - 承認申請の期限切れ自動処理・期限1時間前通知、緊急停止中の1時間ごとの状況通知
 - 公開済み記事だけを返すGET /api/blogs API
@@ -30,7 +31,7 @@ Discordで投稿を受け付け、管理者の承認後に公開するBot/APIで
 
 ## セットアップ
 1. PostgreSQLとS3互換ストレージを用意します。
-2. `.env.example` を `.env` にコピーし、Discord Developer PortalのBot Token等を設定します。Tokenや秘密鍵をGitHubへコミットしないでください。
+2. `.env.example` を `.env` にコピーし、Discord Developer PortalのBot Token等を設定します。`OTP_PEPPER` は `openssl rand -hex 32` で生成した値に置き換えてください。Tokenや秘密鍵をGitHubへコミットしないでください。
 3. `npm install`
 4. `npm run migrate`（未適用のDBマイグレーションを適用）
 5. `npm run register`
