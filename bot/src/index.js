@@ -891,19 +891,57 @@ client.on(Events.InteractionCreate,async i=>{
       const code=i.fields.getTextInputValue('code').trim();
       const verification=await verifyOtpChallenge({challengeId,userId:i.user.id,code});
       if(!verification.ok)return i.editReply(verification.reason);
-      if(!['emergency_release_approve','emergency_release_reject'].includes(verification.action)){
-        return i.editReply('確認コードの操作内容が一致しません。');
-      }
       const payload=verification.payload||{};
-      const result=await decideEmergencyRelease(payload.requestId,i.user.id,payload.decision);
-      const channel=await client.channels.fetch(payload.channelId).catch(()=>null);
-      const message=channel?.messages?.fetch ? await channel.messages.fetch(payload.messageId).catch(()=>null) : null;
-      if(message&&(result.status==='approved'||result.status==='rejected'||result.status==='expired')){
-        const label=result.status==='approved'?'解除承認済み・システム再開':result.status==='rejected'?'解除申請は却下されました。':'解除申請は期限切れです。';
-        await message.edit({content:label,embeds:message.embeds,components:[]}).catch(console.error);
+      if(['emergency_release_approve','emergency_release_reject'].includes(verification.action)){
+        const result=await decideEmergencyRelease(payload.requestId,i.user.id,payload.decision);
+        const channel=await client.channels.fetch(payload.channelId).catch(()=>null);
+        const message=channel?.messages?.fetch ? await channel.messages.fetch(payload.messageId).catch(()=>null) : null;
+        if(message&&(result.status==='approved'||result.status==='rejected'||result.status==='expired')){
+          const label=result.status==='approved'?'解除承認済み・システム再開':result.status==='rejected'?'解除申請は却下されました。':'解除申請は期限切れです。';
+          await message.edit({content:label,embeds:message.embeds,components:[]}).catch(console.error);
+        }
+        await adminLog('EMERGENCY RESUME '+result.status.toUpperCase()+': request '+payload.requestId+' by '+i.user.id);
+        return i.editReply(result.status==='approved'?'本人確認と別管理者承認が完了し、システムを再開しました。':result.status==='rejected'?'本人確認後、解除申請を却下しました。':result.status==='expired'?'本人確認中に申請期限が切れました。':'本人確認が完了しました。');
       }
-      await adminLog('EMERGENCY RESUME '+result.status.toUpperCase()+': request '+payload.requestId+' by '+i.user.id);
-      return i.editReply(result.status==='approved'?'本人確認と別管理者承認が完了し、システムを再開しました。':result.status==='rejected'?'本人確認後、解除申請を却下しました。':result.status==='expired'?'本人確認中に申請期限が切れました。':'本人確認が完了しました。');
+      if(verification.action==='admin_member_create'){
+        const member=await createWebsiteMember({actorId:i.user.id,fields:payload.fields||{}});
+        await adminLog('WEBSITE MEMBER CREATED: '+member.id+' by '+i.user.id);
+        return i.editReply('本人確認が完了し、メンバーを登録しました。\nID：'+member.id+'\n名前：'+member.name);
+      }
+      if(verification.action==='admin_member_edit'){
+        const member=await updateWebsiteMember({memberId:payload.memberId,actorId:i.user.id,fields:payload.fields||{}});
+        await adminLog('WEBSITE MEMBER UPDATED: '+member.id+' by '+i.user.id);
+        return i.editReply('本人確認が完了し、プロフィールを更新しました。\nID：'+member.id+'\n名前：'+member.name);
+      }
+      if(verification.action==='admin_member_status'){
+        const member=await setWebsiteMemberActive({memberId:payload.memberId,active:payload.active,actorId:i.user.id});
+        await adminLog('WEBSITE MEMBER STATUS: '+member.id+' active='+member.active+' by '+i.user.id);
+        return i.editReply('本人確認が完了し、公開状態を'+(member.active?'公開':'非公開')+'に変更しました。\n'+member.name+' ('+member.id+')');
+      }
+      if(verification.action==='admin_blog_unpublish'){
+        const post=await unpublishPost({postId:payload.postId,actorId:i.user.id,reason:payload.reason});
+        const author=await client.users.fetch(post.author_discord_id).catch(()=>null);
+        await author?.send('ブログ「'+post.title+'」は管理者により非公開になりました。理由：'+payload.reason).catch(()=>{});
+        await adminLog('BLOG UNPUBLISHED: '+post.id+' by '+i.user.id+' / '+payload.reason);
+        return i.editReply('本人確認が完了し、記事を非公開にしました。');
+      }
+      if(verification.action==='admin_blog_republish'){
+        const post=await requestRepublishPost({postId:payload.postId,actorId:i.user.id});
+        await sendReview(i,post);
+        const author=await client.users.fetch(post.author_discord_id).catch(()=>null);
+        await author?.send('ブログ「'+post.title+'」の再公開申請が行われました。別の管理者による再承認後に公開されます。').catch(()=>{});
+        await adminLog('BLOG REPUBLISH REQUESTED: '+post.id+' by '+i.user.id);
+        return i.editReply('本人確認が完了し、再公開の承認申請を送信しました。');
+      }
+      if(verification.action==='admin_blog_edit'){
+        const post=await editPostForReapproval({postId:payload.postId,actorId:i.user.id,title:payload.title,body:payload.body});
+        await sendReview(i,post);
+        const author=await client.users.fetch(post.author_discord_id).catch(()=>null);
+        await author?.send('ブログ「'+post.title+'」が編集され、再承認待ちになりました。').catch(()=>{});
+        await adminLog('BLOG EDITED FOR REAPPROVAL: '+post.id+' by '+i.user.id);
+        return i.editReply('本人確認が完了し、編集内容を承認待ちにしました。');
+      }
+      return i.editReply('確認コードの操作内容が一致しません。操作を中断しました。');
     }
     if(i.isModalSubmit()&&i.customId.startsWith('blog:reject-reason:')){
       if(!isAdmin(i.member))return i.reply({content:'管理者専用機能です。',ephemeral:true});
