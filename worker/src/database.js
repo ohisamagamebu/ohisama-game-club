@@ -1,4 +1,4 @@
-import { uploadDiscordImage, deleteCloudinaryImage } from "./storage.js";
+import { uploadDiscordImage, deleteCloudinaryImage, listOrphanedCloudinaryImages } from "./storage.js";
 import { defaultClientConfig, prismaPostgres } from "@prisma/ppg";
 
 function database(env) {
@@ -1939,4 +1939,30 @@ export async function recordBlogImageCleanupWorker(env, input) {
       ${failed===0},'Cloudinary orphan image cleanup')
   `;
   return {scanned,candidates,deleted,failed,truncated};
+}
+
+export async function previewBlogImageCleanupWorker(env) {
+  const references=await listBlogImageReferencesWorker(env);
+  return listOrphanedCloudinaryImages(env,references,7);
+}
+
+export async function executeBlogImageCleanupWorker(env, actorId) {
+  assertDiscordId(String(actorId||""),"操作担当者");
+  const references=await listBlogImageReferencesWorker(env);
+  const scan=await listOrphanedCloudinaryImages(env,references,7);
+  const batch=scan.candidates.slice(0,50);
+  let deleted=0,failed=0;
+  for(const asset of batch){
+    try {
+      if(await deleteCloudinaryImage(env,asset.publicId)) deleted+=1;
+      else failed+=1;
+    } catch { failed+=1; }
+  }
+  const result={
+    scanned:scan.scanned,candidates:scan.candidates.length,
+    deleted,failed,truncated:scan.truncated||scan.candidates.length>batch.length,
+    remaining:Math.max(0,scan.candidates.length-batch.length)
+  };
+  await recordBlogImageCleanupWorker(env,{actorId,...result});
+  return result;
 }
