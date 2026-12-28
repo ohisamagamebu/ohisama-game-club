@@ -242,6 +242,45 @@ async function handleDiscordInteraction(request, env, ctx) {
     return json({ type: 5, data: { flags: 64 } });
   }
 
+  if (interaction.type === 2 && interaction.data?.name === "blog-submit-draft") {
+    const user = interaction.member?.user || interaction.user;
+    if (!user?.id) {
+      return json({ type: 4, data: { content: "Discordユーザー情報を確認できませんでした。", flags: 64 } });
+    }
+    if (!ctx?.waitUntil || !interaction.application_id || !interaction.token) {
+      return json({ type: 4, data: { content: "この操作を安全に処理できる実行環境がありません。", flags: 64 } });
+    }
+    const options = Array.isArray(interaction.data.options) ? interaction.data.options : [];
+    const getString = name => options.find(option => option.name === name)?.value ?? "";
+    const task = (async () => {
+      let content;
+      try {
+        const post = await submitDraftForApproval(env, {
+          actorId: user.id,
+          postId: getString("post-id"),
+          scheduledAt: getString("publish-at") || null
+        });
+        const review = await getBlogReviewData(env, post.id);
+        if (!review) throw new Error("REVIEW_POST_NOT_FOUND");
+        try {
+          await sendBlogReviewMessage(env, review);
+          content = post.scheduledAt
+            ? "予約日時付きで承認申請を送信しました！管理者の承認後、指定日時に公開されます。"
+            : "承認申請を送信しました！管理者の確認後に公開されます。";
+        } catch {
+          content = "承認申請は保存されましたが、管理者への通知に失敗しました。管理者へ連絡してください。";
+        }
+      } catch (error) {
+        const message = String(error?.message || "");
+        if (/^(予約日時|自分の下書き|タイトルと本文|緊急停止|現在システム|下書きID)/.test(message)) content = message;
+        else content = "承認申請を保存できませんでした。データベース設定を確認してください。";
+      }
+      await editOriginalInteraction(env, interaction, content);
+    })();
+    ctx.waitUntil(task);
+    return json({ type: 5, data: { flags: 64 } });
+  }
+
   if (interaction.type === 2 && interaction.data?.name === "blog-draft-edit") {
     const user = interaction.member?.user || interaction.user;
     if (!user?.id) {
