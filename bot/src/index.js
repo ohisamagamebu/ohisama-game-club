@@ -49,8 +49,11 @@ app.get('/api/blogs/:slug',async(req,res)=>{
 });
 function isAdmin(memberOrInteraction){
   const interaction=memberOrInteraction?.memberPermissions ? memberOrInteraction : null;
-  if(interaction?.memberPermissions?.has('Administrator')) return true;
   const member=interaction?.member ?? memberOrInteraction;
+  if(interaction?.memberPermissions?.has('Administrator')||member?.permissions?.has?.('Administrator')) return true;
+  if(typeof member?.permissions==='string'){
+    try{if((BigInt(member.permissions)&(1n<<3n))!==0n)return true;}catch{}
+  }
   const roles=member?.roles?.cache ? [...member.roles.cache.keys()] : (Array.isArray(member?.roles) ? member.roles : []);
   return [...config.blogAdminRoleIds,...config.serverAdminRoleIds].some(id=>roles.includes(id));
 }
