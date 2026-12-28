@@ -67,16 +67,29 @@ async function adminLog(text){
 }
 async function runEnhancedMonitoring(){
   try{
-    const active=await query("SELECT id,summary,monitoring_until FROM incidents WHERE status='monitoring' AND monitoring_until IS NOT NULL ORDER BY monitoring_until ASC LIMIT 20");
+    const active=await query("SELECT id,summary,monitoring_until,monitoring_last_check_at,monitoring_alert_count FROM incidents WHERE status='monitoring' AND monitoring_until IS NOT NULL ORDER BY monitoring_until ASC LIMIT 20");
     if(!active.rows.length)return;
     let databaseHealthy=true;
     try{await healthCheck();}catch{databaseHealthy=false;}
     const botHealthy=client.isReady();
     if(!databaseHealthy){console.error('[post-recovery monitoring] database health check failed');return;}
     for(const incident of active.rows){
+      const lastCheckAt=incident.monitoring_last_check_at?new Date(incident.monitoring_last_check_at).getTime():0;
+      if(!lastCheckAt || Date.now()-lastCheckAt>15*60*1000){
+        const extended=await query(
+          "UPDATE incidents SET monitoring_until=NOW()+INTERVAL '24 hours',monitoring_last_check_at=NOW(),updated_at=NOW() WHERE id=$1 AND status='monitoring' RETURNING monitoring_until",
+          [incident.id]
+        );
+        if(extended.rowCount){
+          await query("INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,after_state,success) VALUES(NULL,'incident.monitoring_gap','incident',$1,$2::jsonb,true)",[incident.id,JSON.stringify({reason:'monitoring_gap_over_15_minutes',newMonitoringUntil:extended.rows[0].monitoring_until})]);
+          await adminLog('⚠️ POST-RECOVERY MONITORING GAP: Monitoring continuity was interrupted. The 24-hour observation window has restarted. Incident '+incident.id+' / '+incident.summary+'。');
+        }
+        continue;
+      }
+      await query("UPDATE incidents SET monitoring_last_check_at=NOW(),updated_at=NOW() WHERE id=$1 AND status='monitoring'",[incident.id]);
       if(botHealthy && incident.monitoring_alert_count>0){
         const recovered=await query(
-          "UPDATE incidents SET monitoring_last_alert_at=NULL,monitoring_alert_count=0,updated_at=NOW() WHERE id=$1 AND monitoring_alert_count>0 RETURNING id",
+          "UPDATE incidents SET monitoring_last_alert_at=NULL,monitoring_alert_count=0,monitoring_last_check_at=NOW(),updated_at=NOW() WHERE id=$1 AND monitoring_alert_count>0 RETURNING id",
           [incident.id]
         );
         if(recovered.rowCount){
