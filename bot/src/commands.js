@@ -26,7 +26,8 @@ export const commands = [
     .addStringOption(o=>o.setName('title').setDescription('タスク名').setMaxLength(120).setRequired(true))
     .addStringOption(o=>o.setName('severity').setDescription('重要度').setRequired(true).addChoices({name:'緊急（24時間）',value:'urgent'},{name:'重要（3日）',value:'important'},{name:'通常（7日）',value:'normal'},{name:'軽微（30日）',value:'minor'}))
     .addUserOption(o=>o.setName('assignee').setDescription('担当者（任意）'))
-    .addStringOption(o=>o.setName('description').setDescription('作業内容').setMaxLength(2000))\n    .addStringOption(o=>o.setName('incident-id').setDescription('関連する障害ID（任意）')),
+    .addStringOption(o=>o.setName('description').setDescription('作業内容').setMaxLength(2000))
+    .addStringOption(o=>o.setName('incident-id').setDescription('関連する障害ID（任意）')),
   new SlashCommandBuilder().setName('recovery-task-assign').setDescription('復旧タスクの担当者を割り当てます（管理者専用）')
     .addStringOption(o=>o.setName('task-id').setDescription('タスクID').setRequired(true))
     .addUserOption(o=>o.setName('assignee').setDescription('担当者').setRequired(true)),
