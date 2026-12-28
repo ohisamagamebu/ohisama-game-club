@@ -3,6 +3,10 @@ export const commands = [
   new SlashCommandBuilder().setName('emergency-stop').setDescription('システムを緊急停止します（管理者専用）')
     .addStringOption(o=>o.setName('reason').setDescription('停止理由').setMaxLength(500).setRequired(true)),
   new SlashCommandBuilder().setName('emergency-status').setDescription('緊急停止状態を確認します'),
+  new SlashCommandBuilder().setName('emergency-resume-request').setDescription('緊急停止の解除を申請します（別管理者の承認が必要）')
+    .addStringOption(o=>o.setName('reason').setDescription('復旧理由・安全確認内容').setMaxLength(500).setRequired(true))
+    .addBooleanOption(o=>o.setName('safety-confirmed').setDescription('復旧テストと安全確認が完了した').setRequired(true)),
+
   new SlashCommandBuilder().setName('panel').setDescription('おひさまゲーム部の管理パネルを開きます'),
   new SlashCommandBuilder().setName('blog-submit').setDescription('ブログ記事を承認申請します')
     .addStringOption(o=>o.setName('title').setDescription('タイトル（100文字以内）').setMaxLength(100).setRequired(true))
