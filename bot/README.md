@@ -60,7 +60,7 @@ Discordで投稿を受け付け、管理者の承認後に公開するBot/APIで
 
 ## セットアップ
 1. PostgreSQLとS3互換ストレージを用意します。
-2. `.env.example` を `.env` にコピーし、Discord Developer PortalのBot Token等を設定します。`OTP_PEPPER` と `BACKUP_ENCRYPTION_KEY` はそれぞれ `openssl rand -hex 32` で生成した別々の値に置き換えてください。Tokenや秘密鍵をGitHubへコミットしないでください。
+2. `.env.example` を `.env` にコピーし、Discord Developer PortalのBot Token等を設定します。`OTP_PEPPER` は `openssl rand -hex 32` で生成した値に置き換えてください。自動バックアップを有効にする場合は `BACKUP_ENCRYPTION_KEY` に別途生成した32バイト鍵を設定します（空欄なら自動バックアップは無効）。本番運用ではバックアップ鍵の設定と隔離環境への復元訓練を必須としてください。Tokenや秘密鍵をGitHubへコミットしないでください。
 3. `npm install`
 4. `npm run migrate`（未適用のDBマイグレーションを適用）
 5. `npm run register`
@@ -69,7 +69,7 @@ Discordで投稿を受け付け、管理者の承認後に公開するBot/APIで
 ## 公開API
 - GET /health
 - GET /api/blogs?limit=10&offset=0
-- GET /api/blogs/:slug
+- GET /api/blogs/:slug-or-id（スラッグまたは記事IDで詳細取得）
 
 公開APIは公開済み・公開日時到達済みの記事だけを返します。承認待ち・下書き・非公開記事は返しません。
 
