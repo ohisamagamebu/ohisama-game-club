@@ -4,6 +4,12 @@ for (const key of required) if (!process.env[key]) throw new Error('Missing requ
 if (Buffer.byteLength(process.env.OTP_PEPPER || '') < 32) throw new Error('OTP_PEPPER must be at least 32 bytes.');
 if (process.env.OTP_PEPPER.startsWith('REPLACE_WITH')) throw new Error('Replace the OTP_PEPPER placeholder with a random secret.');
 if (process.env.BACKUP_ENCRYPTION_KEY && !/^[a-f0-9]{64}$/i.test(process.env.BACKUP_ENCRYPTION_KEY)) throw new Error('BACKUP_ENCRYPTION_KEY must be 32 bytes encoded as 64 hex characters.');
+const publicSiteHealthUrl = process.env.PUBLIC_SITE_HEALTH_URL || '';
+if (publicSiteHealthUrl) {
+  let parsed;
+  try { parsed = new URL(publicSiteHealthUrl); } catch { throw new Error('PUBLIC_SITE_HEALTH_URL must be a valid HTTPS URL.'); }
+  if (parsed.protocol !== 'https:') throw new Error('PUBLIC_SITE_HEALTH_URL must use HTTPS.');
+}
 const csv = value => (value || '').split(',').map(x => x.trim()).filter(Boolean);
 export const config = Object.freeze({
   discordToken:process.env.DISCORD_TOKEN, applicationId:process.env.DISCORD_APPLICATION_ID, guildId:process.env.DISCORD_GUILD_ID,
@@ -14,5 +20,6 @@ export const config = Object.freeze({
   s3AccessKeyId:process.env.S3_ACCESS_KEY_ID, s3SecretAccessKey:process.env.S3_SECRET_ACCESS_KEY,
   otpPepper:process.env.OTP_PEPPER, backupEncryptionKey:process.env.BACKUP_ENCRYPTION_KEY || '',
   s3ForcePathStyle:process.env.S3_FORCE_PATH_STYLE !== 'false', port:Number(process.env.PORT || 3000),
-  publicSiteOrigin:process.env.PUBLIC_SITE_ORIGIN || 'https://ohisamagamebu.github.io'
+  publicSiteOrigin:process.env.PUBLIC_SITE_ORIGIN || 'https://ohisamagamebu.github.io',
+  publicSiteHealthUrl
 });
