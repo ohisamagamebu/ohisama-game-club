@@ -37,13 +37,13 @@ app.get('/api/blogs',async(req,res)=>{
     return res.status(400).json({error:'limitは1〜50、offsetは0〜1,000,000の整数で指定してください。'});
   }
   try{
-    const r=await query("SELECT p.id,p.slug,p.title,p.summary,p.author_name AS \"author\",p.author_member_id AS \"authorId\",p.published_at AS \"publishedAt\",COALESCE(json_agg(json_build_object('url',i.public_url,'position',i.position) ORDER BY i.position) FILTER(WHERE i.id IS NOT NULL),'[]') AS images FROM blog_posts p LEFT JOIN blog_images i ON i.post_id=p.id WHERE p.status='published' AND p.published_at<=NOW() GROUP BY p.id ORDER BY p.published_at DESC LIMIT $1 OFFSET $2",[limit,offset]);
+    const r=await query("SELECT p.id,p.slug,p.title,p.summary,p.author_name AS \"author\",p.author_member_id AS \"authorId\",p.is_official AS official,p.published_at AS \"publishedAt\",COALESCE(json_agg(json_build_object('url',i.public_url,'position',i.position) ORDER BY i.position) FILTER(WHERE i.id IS NOT NULL),'[]') AS images FROM blog_posts p LEFT JOIN blog_images i ON i.post_id=p.id WHERE p.status='published' AND p.published_at<=NOW() GROUP BY p.id ORDER BY p.published_at DESC LIMIT $1 OFFSET $2",[limit,offset]);
     res.setHeader('Cache-Control','public, max-age=30, stale-while-revalidate=60');res.json({items:r.rows,limit,offset});
   }catch(e){console.error(e);res.status(500).json({error:'ブログ一覧を取得できませんでした。'});}
 });
 app.get('/api/blogs/:slug',async(req,res)=>{
   try{
-    const r=await query("SELECT p.id,p.slug,p.title,p.body_markdown AS body,p.summary,p.author_name AS author,p.author_member_id AS \"authorId\",p.published_at AS \"publishedAt\",COALESCE(json_agg(json_build_object('url',i.public_url,'position',i.position) ORDER BY i.position) FILTER(WHERE i.id IS NOT NULL),'[]') AS images FROM blog_posts p LEFT JOIN blog_images i ON i.post_id=p.id WHERE p.slug=$1 AND p.status='published' AND p.published_at<=NOW() GROUP BY p.id",[req.params.slug]);
+    const r=await query("SELECT p.id,p.slug,p.title,p.body_markdown AS body,p.summary,p.author_name AS author,p.author_member_id AS \"authorId\",p.is_official AS official,p.published_at AS \"publishedAt\",COALESCE(json_agg(json_build_object('url',i.public_url,'position',i.position) ORDER BY i.position) FILTER(WHERE i.id IS NOT NULL),'[]') AS images FROM blog_posts p LEFT JOIN blog_images i ON i.post_id=p.id WHERE p.slug=$1 AND p.status='published' AND p.published_at<=NOW() GROUP BY p.id",[req.params.slug]);
     if(!r.rows[0]) return res.sendStatus(404);res.setHeader('Cache-Control','public, max-age=30, stale-while-revalidate=60');res.json(r.rows[0]);
   }catch(e){console.error(e);res.status(500).json({error:'ブログ記事を取得できませんでした。'});}
 });
@@ -88,10 +88,13 @@ client.on(Events.InteractionCreate,async i=>{
     }
     if(i.isChatInputCommand()&&i.commandName==='blog-submit'){
       await i.deferReply({ephemeral:true});
+      const isOfficial=i.options.getBoolean('official')===true;
+      if(isOfficial&&!isAdmin(i)) return i.editReply('公式ブログの投稿は管理者専用です。');
       const title=i.options.getString('title',true).trim();
       const body=['body1','body2','body3'].map(k=>i.options.getString(k)).filter(Boolean).join('\n\n');
       const attachments=Array.from({length:10},(_,n)=>i.options.getAttachment('photo'+(n+1))).filter(Boolean);
-      const post=await submitPost({actorId:i.user.id,title,body,attachments,authorName:i.member?.displayName||i.user.globalName||i.user.username});
+      const authorName=isOfficial?'おひさまゲーム部公式':(i.member?.displayName||i.user.globalName||i.user.username);
+      const post=await submitPost({actorId:i.user.id,title,body,attachments,authorName,isOfficial});
       const saved=(await query('SELECT * FROM blog_posts WHERE id=$1',[post.id])).rows[0];
       await sendReview(i,{...saved,imageCount:post.imageCount});
       await i.editReply('投稿を受け付けました！管理者の承認後に公開されます。');
