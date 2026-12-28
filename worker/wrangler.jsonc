@@ -1,0 +1,13 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "ohisama-game-club-api",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-29",
+  "workers_dev": true,
+  "vars": {
+    "PUBLIC_SITE_ORIGIN": "https://ohisamagamebu.github.io"
+  },
+  "triggers": {
+    "crons": ["*/5 * * * *"]
+  }
+}
