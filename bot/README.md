@@ -31,7 +31,7 @@ Discordで投稿を受け付け、管理者の承認後に公開するBot/APIで
 - 緊急停止解除申請と別管理者1名による承認、自己承認防止、24時間期限
 - 承認申請の期限切れ自動処理・期限1時間前通知、緊急停止中の1時間ごとの状況通知
 - 公開済み記事だけを返すGET /api/blogs API
-- 公開記事の閲覧数を匿名の日次セッション単位で集計するPOST /api/blogs/:identifier/view API（生IPや生のセッションIDは保存せず、OTP_PEPPERによるHMACハッシュのみ保存）
+- 公開記事の閲覧数を匿名の日次セッション単位で集計するPOST /api/blogs/:identifier/view API（同一セッション・記事・日ごとに1回。生IPや生のセッションIDは保存せず、OTP_PEPPERによるHMACハッシュのみ保存。ボットや意図的アクセスを完全には除外しない参考値）
 - `/blog-stats` による公開ブログ閲覧数ランキングの管理者限定表示
 - `/api/members` による公開メンバー一覧API。`/member-list`・`/member-create`・`/member-edit`・`/member-status` でDiscordからプロフィールの登録・編集・公開/非公開を管理し、操作を監査ログへ記録
 - 操作監査ログの保存
