@@ -3,6 +3,8 @@ import {
   sendUserDirectMessage,
   sendAdminOtpDirectMessage,
   editBlogReviewMessage,
+  checkDiscordBotHealth,
+  sendAdminLog,
   sendEmergencyReleaseCard,
   editEmergencyReleaseCard
 } from "./discord.js";
@@ -836,14 +838,38 @@ export default {
         }
         const posts = await publishDueScheduledPosts(env, 20);
         for (const post of posts) {
-          await sendUserDirectMessage(
-            env,
-            post.authorId,
-            "ブログ「" + post.title + "」を予約日時に公開しました！"
-          ).catch(() => {});
+          await sendUserDirectMessage(env,post.authorId,"ブログ「" + post.title + "」を予約日時に公開しました！").catch(() => {});
         }
       } catch {
-        // Scheduled failures are retried by the next Cron invocation.
+        // Scheduled blog failures are retried by the next Cron invocation.
+      }
+
+      try {
+        if (!(await checkDatabase(env))) return;
+        const discordHealthy=await checkDiscordBotHealth(env);
+        const siteUrl=new URL(env.PUBLIC_SITE_HEALTH_URL || env.PUBLIC_SITE_ORIGIN || "https://ohisamagamebu.github.io");
+        let siteHealthy=false;
+        if(siteUrl.protocol==="https:"&&!siteUrl.username&&!siteUrl.password){
+          try {
+            const response=await fetch(siteUrl.toString(),{method:"GET",redirect:"error",signal:AbortSignal.timeout(8000)});
+            siteHealthy=response.ok;
+            await response.body?.cancel().catch(()=>{});
+          } catch {}
+        }
+        const notices=await processEnhancedMonitoringWorker(env,{discordHealthy,siteHealthy});
+        for(const notice of notices){
+          const messages={
+            gap:"⚠️ 復旧後監視の空白を検知しました。24時間の監視期間を再スタートしました。",
+            site_recovered:"✅ 外部サイトのヘルスチェックが復旧しました。24時間の監視期間を再スタートしました。",
+            site_unhealthy:"⚠️ 外部サイトのヘルスチェックが連続失敗しています。サイト/APIの状態を確認してください。",
+            discord_recovered:"✅ Discord API接続が復旧しました。24時間の監視期間を再スタートしました。",
+            discord_unhealthy:"⚠️ Discord APIへ接続できません。管理操作・通知の状態を確認してください。",
+            monitoring_complete:"✅ 復旧後24時間の監視が完了し、インシデントを解決済みにしました。"
+          };
+          await sendAdminLog(env,(messages[notice.type]||"復旧監視の状態が更新されました。")+"\n"+notice.summary+"\nIncident: "+notice.incidentId).catch(()=>{});
+        }
+      } catch {
+        // Monitoring is retried by the next five-minute Cron invocation.
       }
     })();
     if (ctx?.waitUntil) ctx.waitUntil(task);
