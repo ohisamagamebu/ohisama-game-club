@@ -117,7 +117,7 @@ test('incident-linked recovery workflow enforces independent review and snapshot
     await updateRecoveryTask({ taskId, actorId: 'ci-worker-next', status: 'in_progress', progress: 'CI work started after reassignment' });
     await completeRecoveryTask({ taskId, actorId: 'ci-worker-next', report: 'CI recovery work completed' });
     await assert.rejects(
-      testRecoveryTask({ taskId, actorId: 'ci-worker', passed: true, resultText: 'self-test must fail' }),
+      testRecoveryTask({ taskId, actorId: 'ci-worker-next', passed: true, resultText: 'self-test must fail' }),
       /完了報告者本人/
     );
     await testRecoveryTask({ taskId, actorId: 'ci-tester', passed: true, resultText: 'Independent CI verification passed' });
