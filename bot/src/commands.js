@@ -48,6 +48,12 @@ export const commands = [
     .addStringOption(o=>o.setName('body1').setDescription('本文1/3（最大4,000文字）').setMaxLength(4000).setRequired(true))
     .addStringOption(o=>o.setName('body2').setDescription('本文2/3（最大4,000文字）').setMaxLength(4000))
     .addStringOption(o=>o.setName('body3').setDescription('本文3/3（最大2,000文字）').setMaxLength(2000)),
+  new SlashCommandBuilder().setName('blog-draft-image-add').setDescription('自分の下書きに写真を追加します')
+    .addStringOption(o=>o.setName('post-id').setDescription('下書きID').setRequired(true))
+    .addAttachmentOption(o=>o.setName('photo').setDescription('追加する写真').setRequired(true)),
+  new SlashCommandBuilder().setName('blog-draft-image-remove').setDescription('自分の下書きから写真を削除します')
+    .addStringOption(o=>o.setName('post-id').setDescription('下書きID').setRequired(true))
+    .addIntegerOption(o=>o.setName('position').setDescription('写真番号（0〜9、一覧順の番号）').setMinValue(0).setMaxValue(9).setRequired(true)),
   new SlashCommandBuilder().setName('blog-my-drafts').setDescription('自分のブログ下書きを一覧表示します'),
   new SlashCommandBuilder().setName('blog-submit-draft').setDescription('保存した下書きを承認申請へ送ります')
     .addStringOption(o=>o.setName('post-id').setDescription('下書きID').setRequired(true))
