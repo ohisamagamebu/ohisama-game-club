@@ -60,7 +60,7 @@ jobs:
         run: |
           docker run --rm --network host -e PGPASSWORD=postgres -v "${RUNNER_TEMP}:/backup" postgres:16 bash -euc '
             createdb -h 127.0.0.1 -U postgres ohisama_restore_source
-            psql -h 127.0.0.1 -U postgres -d ohisama_restore_source -v ON_ERROR_STOP=1 -c "CREATE TABLE restore_smoke(id integer PRIMARY KEY, payload text NOT NULL)" -c "INSERT INTO restore_smoke VALUES (42, '''backup-smoke-ok''')"
+            psql -h 127.0.0.1 -U postgres -d ohisama_restore_source -v ON_ERROR_STOP=1 -c "CREATE TABLE restore_smoke(id integer PRIMARY KEY, payload text NOT NULL)" -c "INSERT INTO restore_smoke VALUES (42, \\$\\$backup-smoke-ok\\$\\$)"
             pg_dump -h 127.0.0.1 -U postgres -d ohisama_restore_source --format=custom --no-owner --no-acl --file=/backup/ohisama-restore-smoke.dump
             createdb -h 127.0.0.1 -U postgres ohisama_restore_target
             pg_restore -h 127.0.0.1 -U postgres -d ohisama_restore_target --no-owner --no-acl /backup/ohisama-restore-smoke.dump
