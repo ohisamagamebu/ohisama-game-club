@@ -33,7 +33,7 @@ try {
   const checksum = createHash('sha256').update(encrypted).digest('hex');
   await client.send(new PutObjectCommand({
     Bucket: bucket, Key: key, Body: encrypted, ContentLength: encrypted.length,
-    ContentType: 'application/octet-stream', ServerSideEncryption: 'AES256',
+    ContentType: 'application/octet-stream',
     Metadata: { sha256: checksum }
   }));
   objectCreated = true;
