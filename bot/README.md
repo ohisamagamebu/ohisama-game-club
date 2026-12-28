@@ -30,8 +30,8 @@ Discordで投稿を受け付け、管理者の承認後に公開するBot/APIで
 2. `.env.example` を `.env` にコピーし、Discord Developer PortalのBot Token等を設定します。Tokenや秘密鍵をGitHubへコミットしないでください。
 3. `npm install`
 4. `npm run migrate`（未適用のDBマイグレーションを適用）
-6. `npm run register`
-7. `npm start`
+5. `npm run register`
+6. `npm start`
 
 ## 公開API
 - GET /health
