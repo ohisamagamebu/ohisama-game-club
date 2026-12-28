@@ -51,6 +51,10 @@ export const commands = [
   new SlashCommandBuilder().setName('blog-draft-image-add').setDescription('自分の下書きに写真を追加します')
     .addStringOption(o=>o.setName('post-id').setDescription('下書きID').setRequired(true))
     .addAttachmentOption(o=>o.setName('photo').setDescription('追加する写真').setRequired(true)),
+  new SlashCommandBuilder().setName('blog-draft-image-replace').setDescription('自分の下書きの写真を差し替えます')
+    .addStringOption(o=>o.setName('post-id').setDescription('下書きID').setRequired(true))
+    .addIntegerOption(o=>o.setName('position').setDescription('写真番号（0〜9）').setMinValue(0).setMaxValue(9).setRequired(true))
+    .addAttachmentOption(o=>o.setName('photo').setDescription('差し替える写真').setRequired(true)),
   new SlashCommandBuilder().setName('blog-draft-image-remove').setDescription('自分の下書きから写真を削除します')
     .addStringOption(o=>o.setName('post-id').setDescription('下書きID').setRequired(true))
     .addIntegerOption(o=>o.setName('position').setDescription('写真番号（0〜9、一覧順の番号）').setMinValue(0).setMaxValue(9).setRequired(true)),
