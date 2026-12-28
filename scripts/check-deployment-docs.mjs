@@ -25,7 +25,7 @@ const checks = [
   ['Bot README links production readiness checklist', botReadme.includes('docs/PRODUCTION_READINESS.md')],
   ['deployment guide warns against committing secrets', /秘密情報をGitへコミットしない/.test(deployment)],
   ['readiness checklist distinguishes CI from production validation', /CI成功はコード検査/.test(readiness)],
-  ['gitignore excludes local environment secrets', /^\\.env\\*?$/m.test(gitignore) || /^\\.env\\.\\*$/m.test(gitignore)],
+  ['gitignore excludes local environment secrets', gitignore.includes('.env') && gitignore.includes('!.env.example')],
   ['gitignore excludes database dumps and encrypted backups', gitignore.includes('*.dump') && gitignore.includes('*.enc')]
 ];
 
