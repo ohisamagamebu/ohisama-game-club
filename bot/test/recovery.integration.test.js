@@ -18,6 +18,14 @@ test('incident-linked recovery workflow enforces independent review and snapshot
   let blogPostId = null;
   let websiteMemberId = null;
   try {
+    await assert.rejects(
+      createWebsiteMember({ actorId: 'ci-member-admin', fields: { name: 'Invalid URL member', xUrl: 'http://x.com/example' } }),
+      /HTTPSのURL/
+    );
+    await assert.rejects(
+      createWebsiteMember({ actorId: 'ci-member-admin', fields: { name: 'Untrusted URL member', xUrl: 'https://example.invalid/profile' } }),
+      /HTTPSのURL/
+    );
     const createdMember = await createWebsiteMember({
       actorId: 'ci-member-admin',
       fields: { name: 'CI member profile', nickname: 'CI', icon: '☀️', games: 'CI game', bio: 'CI profile bio' }
