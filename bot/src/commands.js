@@ -72,6 +72,32 @@ export const commands = [
   new SlashCommandBuilder().setName('backup-restore-preview').setDescription('DBを変更せずバックアップの復旧内容を事前確認します')
     .addStringOption(o=>o.setName('backup-id').setDescription('バックアップID').setRequired(true)),
   new SlashCommandBuilder().setName('panel').setDescription('おひさまゲーム部の管理パネルを開きます'),
+  new SlashCommandBuilder().setName('member-list').setDescription('公式サイトのメンバー一覧を確認します（管理者専用）')
+    .addBooleanOption(o=>o.setName('include-inactive').setDescription('非公開メンバーも含める')),
+  new SlashCommandBuilder().setName('member-create').setDescription('公式サイトにメンバーを追加します（管理者専用）')
+    .addStringOption(o=>o.setName('name').setDescription('表示名').setMaxLength(80).setRequired(true))
+    .addStringOption(o=>o.setName('nickname').setDescription('ニックネーム').setMaxLength(80))
+    .addStringOption(o=>o.setName('icon').setDescription('アイコン絵文字').setMaxLength(32))
+    .addStringOption(o=>o.setName('games').setDescription('好きなゲーム').setMaxLength(200))
+    .addStringOption(o=>o.setName('hobbies').setDescription('趣味').setMaxLength(200))
+    .addStringOption(o=>o.setName('skills').setDescription('得意なこと').setMaxLength(200))
+    .addStringOption(o=>o.setName('bio').setDescription('自己紹介').setMaxLength(1000))
+    .addStringOption(o=>o.setName('x-url').setDescription('XのHTTPS URL').setMaxLength(300))
+    .addStringOption(o=>o.setName('youtube-url').setDescription('YouTubeのHTTPS URL').setMaxLength(300)),
+  new SlashCommandBuilder().setName('member-edit').setDescription('公式サイトのメンバープロフィールを編集します（管理者専用）')
+    .addStringOption(o=>o.setName('member-id').setDescription('メンバーID').setRequired(true))
+    .addStringOption(o=>o.setName('name').setDescription('表示名').setMaxLength(80))
+    .addStringOption(o=>o.setName('nickname').setDescription('ニックネーム').setMaxLength(80))
+    .addStringOption(o=>o.setName('icon').setDescription('アイコン絵文字').setMaxLength(32))
+    .addStringOption(o=>o.setName('games').setDescription('好きなゲーム').setMaxLength(200))
+    .addStringOption(o=>o.setName('hobbies').setDescription('趣味').setMaxLength(200))
+    .addStringOption(o=>o.setName('skills').setDescription('得意なこと').setMaxLength(200))
+    .addStringOption(o=>o.setName('bio').setDescription('自己紹介').setMaxLength(1000))
+    .addStringOption(o=>o.setName('x-url').setDescription('XのHTTPS URL').setMaxLength(300))
+    .addStringOption(o=>o.setName('youtube-url').setDescription('YouTubeのHTTPS URL').setMaxLength(300)),
+  new SlashCommandBuilder().setName('member-status').setDescription('メンバーの公開・非公開を切り替えます（管理者専用）')
+    .addStringOption(o=>o.setName('member-id').setDescription('メンバーID').setRequired(true))
+    .addBooleanOption(o=>o.setName('active').setDescription('公開する場合はON').setRequired(true)),
   new SlashCommandBuilder().setName('blog-stats').setDescription('公開ブログの閲覧数ランキングを確認します（管理者専用）')
     .addIntegerOption(o=>o.setName('limit').setDescription('表示件数（1〜20）').setMinValue(1).setMaxValue(20)),
   new SlashCommandBuilder().setName('blog-unpublish').setDescription('公開中・予約中の記事を非公開にします（管理者専用）')
