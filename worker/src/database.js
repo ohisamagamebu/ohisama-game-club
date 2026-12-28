@@ -880,7 +880,7 @@ export async function publishDueScheduledPosts(env, batchSize = 20) {
 const RECOVERY_SEVERITY_DAYS = { urgent: 1, important: 3, normal: 7, minor: 30 };
 
 function assertDiscordId(value, label = "Discordユーザー") {
-  if (typeof value !== "string" || !/^\\d{5,25}$/.test(value)) throw new Error(label + "を確認できません。");
+  if (typeof value !== "string" || !/^\d{5,25}$/.test(value)) throw new Error(label + "を確認できません。");
 }
 
 function assertTaskId(value) {
@@ -1161,7 +1161,7 @@ export async function updateIncidentWorker(env, input) {
   let stoppedAt=null;
   if(input?.stoppedAt) {
     const value=String(input.stoppedAt);
-    if(!/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(?::[0-9]{2}(?:\\.[0-9]{1,3})?)?(?:Z|[+-][0-9]{2}:[0-9]{2})$/.test(value)||!Number.isFinite(Date.parse(value))) {
+    if(!/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(?::[0-9]{2}(?:\.[0-9]{1,3})?)?(?:Z|[+-][0-9]{2}:[0-9]{2})$/.test(value)||!Number.isFinite(Date.parse(value))) {
       throw new Error("停止時刻はタイムゾーン付きISO 8601形式で入力してください。");
     }
     stoppedAt=new Date(value).toISOString();
