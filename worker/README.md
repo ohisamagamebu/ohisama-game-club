@@ -20,9 +20,12 @@ tests pass.
   - `/blog-draft` — save a private draft with up to 10 validated Discord image attachments.
   - `/blog-draft-edit` — update the caller's draft text without changing its images.
   - `/blog-draft-image-add`, `/blog-draft-image-replace`, `/blog-draft-image-remove` — manage draft images in slots 0–9; additions and replacements are validated and stored in Cloudinary.
+  - `/blog-submit-draft` — submit a saved draft for review, optionally with an ISO 8601 scheduled publication time.
   - `/blog-my-drafts` — privately list the caller's drafts.
   - `/blog-stats` — privately show the published blog view ranking; requires Discord Administrator permission or a configured admin role.
 - Deferred interaction responses for database-backed commands, followed by an interaction-webhook edit.
+- Review-channel messages with approve/reject buttons; approval requires a DM-delivered six-digit OTP, and rejection requires a reason plus OTP.
+- OTP challenge issuance, per-user rate limiting, five-minute expiry, three attempts, HMAC-SHA256 hashing, and audit events.
 - Cloudinary image adapter with signed server-side uploads, strict Discord CDN host validation, MIME/magic-byte checks, 8 MB per-image limit, and cleanup on database transaction failure.
 - Blog draft creation runs in a Prisma Postgres transaction, checks the emergency-stop setting, and writes an audit record.
 - `GET /health` performs a database connectivity check when required secrets exist.
@@ -44,6 +47,8 @@ pretending the operation succeeded.
 Set these only with Wrangler secrets; never commit them:
 
 - `DISCORD_PUBLIC_KEY`: Discord application's public key.
+- `DISCORD_BOT_TOKEN`: Bot Token used only for review-channel messages and DMs.
+- `ADMIN_REVIEW_CHANNEL_ID`: Discord channel ID for blog approval requests.
 - `DATABASE_URL`: Prisma Postgres **direct** connection string
   (`db.prisma.io` host) for the `@prisma/ppg` serverless driver.
 - `OTP_PEPPER`: random secret of at least 32 characters, used to HMAC anonymous visitor session IDs.
