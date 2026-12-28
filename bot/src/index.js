@@ -425,7 +425,7 @@ client.on(Events.InteractionCreate,async i=>{
     if(i.isChatInputCommand()&&i.commandName==='incident-update'){
       if(!isAdmin(i))return i.reply({content:'障害記録の更新は管理者専用です。',ephemeral:true});
       await i.deferReply({ephemeral:true});
-      const incident=await updateIncident({incidentId:i.options.getString('incident-id',true),actorId:i.user.id,status:i.options.getString('status',true),rootCause:i.options.getString('cause',true),impact:i.options.getString('impact',true),prevention:i.options.getString('prevention',true)});
+      const incident=await updateIncident({incidentId:i.options.getString('incident-id',true),actorId:i.user.id,status:i.options.getString('status',true),rootCause:i.options.getString('cause',true),impact:i.options.getString('impact',true),prevention:i.options.getString('prevention',true),stoppedAt:i.options.getString('stopped-at')||null});
       await adminLog('INCIDENT UPDATED: '+incident.id+' status '+incident.status+' by '+i.user.id);
       return i.editReply('障害記録を更新しました。\nID：'+incident.id+'\n状態：'+incident.status+'\n'+(incident.recovered_at?'復旧時刻：'+new Date(incident.recovered_at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'}):''));
     }
