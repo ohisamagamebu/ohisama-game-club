@@ -33,11 +33,6 @@ jobs:
           MINIO_ROOT_PASSWORD: ci-minio-secret
         ports:
           - 9000:9000
-        options: >-
-          --health-cmd "curl -f http://localhost:9000/minio/health/live || exit 1"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 20
     defaults:
       run:
         working-directory: bot
@@ -83,6 +78,17 @@ jobs:
             pg_dump -h 127.0.0.1 -U postgres -d ohisama_restore_source --format=custom --no-owner --no-acl --file=/backup/ohisama-restore-smoke.dump
           '
           node test/backup-restore-smoke.js "${RUNNER_TEMP}/ohisama-restore-smoke.dump" "${RUNNER_TEMP}/ohisama-payload.enc" "${RUNNER_TEMP}/ohisama-encrypted.dump" "${RUNNER_TEMP}/ohisama-decrypted.dump"
+      - name: Wait for MinIO S3-compatible storage
+        run: |
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://localhost:9000/minio/health/live >/dev/null; then
+              echo "MinIO is ready."
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "MinIO did not become ready in time."
+          exit 1
           node test/s3-backup-restore-smoke.js "${RUNNER_TEMP}/ohisama-encrypted.dump" "${RUNNER_TEMP}/ohisama-s3-downloaded.enc" "${RUNNER_TEMP}/ohisama-s3-decrypted.dump" "${RUNNER_TEMP}/ohisama-restore-smoke.dump"
           docker run --rm --network host -e PGPASSWORD=postgres -v "${RUNNER_TEMP}:/backup" postgres:16 bash -euc '
             createdb -h 127.0.0.1 -U postgres ohisama_restore_target
