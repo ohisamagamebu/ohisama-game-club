@@ -415,7 +415,8 @@ async function handleDiscordInteraction(request, env, ctx) {
     const task=(async()=>{
       let content;
       try {
-
+        const taskPermissionCommands=new Set(["recovery-task-list","recovery-task-history","recovery-task-update","recovery-task-complete","recovery-task-test"]);
+        if(taskPermissionCommands.has(command)&&!isAdministratorInteraction(interaction,env)&&!(await hasRecoveryProxyPermissionWorker(env,user.id,"recovery:tasks"))) throw new Error("管理者または復旧タスク管理の代理権限が必要です。");
         if(command==="emergency-stop"){
           const result=await activateEmergencyStopWorker(env,user.id,value("reason"));
           content=result.changed?"🚨 緊急停止を有効にしました。書き込み操作は停止し、公開サイトの閲覧APIは継続します。\n障害ID: "+result.state.incidentId:"すでに緊急停止中です。/emergency-status で状態を確認してください。";
@@ -457,9 +458,6 @@ async function handleDiscordInteraction(request, env, ctx) {
         } else if(command==="recovery-task-test"){
           const row=await testRecoveryTaskWorker(env,{taskId:value("task-id"),actorId:user.id,passed:value("passed"),resultText:value("result")});
           content=(value("passed")?"第三者テストに合格しました。最終承認待ちです。\n":"テスト不合格のため作業中に戻しました。\n")+row.title;
-        } else if(command==="recovery-task-approve"){
-          const row=await approveRecoveryTaskWorker(env,{taskId:value("task-id"),actorId:user.id});
-          content="復旧タスクを最終承認し、報告書を作成しました。\n"+row.title+" ["+row.status+"]";
         } else if(command==="incident-create"){
           const row=await createIncidentWorker(env,{actorId:user.id,severity:value("severity"),summary:value("summary"),rootCause:value("cause"),impact:value("impact")});
           content="インシデントを記録しました。\nID: "+row.id+"\n"+row.summary+" ["+row.severity+"]";
