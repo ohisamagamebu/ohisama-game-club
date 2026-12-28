@@ -918,7 +918,7 @@ export async function createRecoveryTaskWorker(env, input) {
       INSERT INTO development_tasks
         (title,description,status,severity,assignees,due_at,created_by_discord_id,incident_id)
       VALUES
-        (${title},${description},"not_started",${severity},
+        (${title},${description},'not_started',${severity},
          ${JSON.stringify(assigneeId ? [assigneeId] : [])}::jsonb,
          NOW() + (${RECOVERY_SEVERITY_DAYS[severity]}::int * INTERVAL '1 day'),
          ${actorId},${incidentId}::uuid)
@@ -929,12 +929,12 @@ export async function createRecoveryTaskWorker(env, input) {
       await tx.sql.exec`
         INSERT INTO recovery_task_assignment_history
           (task_id,previous_assignees,new_assignees,actor_discord_id,event_type)
-        VALUES (${task.id}::uuid,'[]'::jsonb,${JSON.stringify([assigneeId])}::jsonb,${actorId},"created")
+        VALUES (${task.id}::uuid,'[]'::jsonb,${JSON.stringify([assigneeId])}::jsonb,${actorId},'created')
       `;
     }
     await tx.sql.exec`
       INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,after_state,success)
-      VALUES (${actorId},"recovery.task_create","development_task",${task.id},
+      VALUES (${actorId},'recovery.task_create',"development_task",${task.id},
         ${JSON.stringify({title,severity,assigneeId,incidentId,dueAt:task.due_at})}::jsonb,true)
     `;
     return task;
@@ -960,11 +960,11 @@ export async function assignRecoveryTaskWorker(env, input) {
     `.collect();
     await tx.sql.exec`
       INSERT INTO recovery_task_assignment_history(task_id,previous_assignees,new_assignees,actor_discord_id,event_type)
-      VALUES (${taskId}::uuid,${JSON.stringify(before)}::jsonb,${JSON.stringify([assigneeId])}::jsonb,${actorId},"assignment")
+      VALUES (${taskId}::uuid,${JSON.stringify(before)}::jsonb,${JSON.stringify([assigneeId])}::jsonb,${actorId},'assignment')
     `;
     await tx.sql.exec`
       INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,before_state,after_state,success)
-      VALUES (${actorId},"recovery.task_assign","development_task",${taskId},
+      VALUES (${actorId},'recovery.task_assign',"development_task",${taskId},
         ${JSON.stringify({assignees:before})}::jsonb,${JSON.stringify({assignees:[assigneeId]})}::jsonb,true)
     `;
     return updated[0];
@@ -1018,7 +1018,7 @@ export async function updateRecoveryTaskWorker(env, input) {
     `.collect();
     await tx.sql.exec`
       INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,before_state,after_state,success)
-      VALUES (${actorId},"recovery.task_update","development_task",${taskId},
+      VALUES (${actorId},'recovery.task_update',"development_task",${taskId},
         ${JSON.stringify({status:task.status})}::jsonb,${JSON.stringify({status,progress})}::jsonb,true)
     `;
     return updated[0];
@@ -1043,7 +1043,7 @@ export async function completeRecoveryTaskWorker(env, input) {
     `.collect();
     await tx.sql.exec`
       INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,after_state,success)
-      VALUES (${actorId},"recovery.task_complete","development_task",${taskId},
+      VALUES (${actorId},'recovery.task_complete',"development_task",${taskId},
         ${JSON.stringify({report,status:"awaiting_test"})}::jsonb,true)
     `;
     return updated[0];
@@ -1069,7 +1069,7 @@ export async function testRecoveryTaskWorker(env, input) {
     `.collect();
     await tx.sql.exec`
       INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,after_state,success)
-      VALUES (${actorId},"recovery.task_test","development_task",${taskId},
+      VALUES (${actorId},'recovery.task_test',"development_task",${taskId},
         ${JSON.stringify({passed,result:resultText,status})}::jsonb,true)
     `;
     return updated[0];
@@ -1116,7 +1116,7 @@ export async function approveRecoveryTaskWorker(env, input) {
     `;
     await tx.sql.exec`
       INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,after_state,success)
-      VALUES (${actorId},"recovery.task_approve","development_task",${taskId},
+      VALUES (${actorId},'recovery.task_approve',"development_task",${taskId},
         '{"status":"approved","reportCreated":true}'::jsonb,true)
     `;
     return updated;
@@ -1135,14 +1135,14 @@ export async function createIncidentWorker(env, input) {
   return db.transaction(async tx=>{
     const rows=await tx.sql`
       INSERT INTO incidents(severity,status,summary,root_cause,impact,created_by_discord_id,details)
-      VALUES (${severity},"open",${summary},${cause},${impact},${actorId},
+      VALUES (${severity},'open',${summary},${cause},${impact},${actorId},
         ${JSON.stringify({rootCause:cause,impact})}::jsonb)
       RETURNING id,severity,status,summary,detected_at
     `.collect();
     const incident=rows[0];
     await tx.sql.exec`
       INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,after_state,success)
-      VALUES (${actorId},"incident.create","incident",${incident.id},
+      VALUES (${actorId},'incident.create',"incident",${incident.id},
         ${JSON.stringify({severity,summary})}::jsonb,true)
     `;
     return incident;
@@ -1193,7 +1193,7 @@ export async function updateIncidentWorker(env, input) {
     `.collect();
     await tx.sql.exec`
       INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,before_state,after_state,success)
-      VALUES (${actorId},"incident.update","incident",${incidentId},
+      VALUES (${actorId},'incident.update',"incident",${incidentId},
         ${JSON.stringify({status:before.status,stoppedAt:before.stopped_at,recoveredAt:before.recovered_at})}::jsonb,
         ${JSON.stringify({status,rootCause:cause,impact,prevention,stoppedAt:rows[0].stopped_at,recoveredAt:rows[0].recovered_at})}::jsonb,true)
     `;
