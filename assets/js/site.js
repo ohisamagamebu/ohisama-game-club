@@ -95,7 +95,7 @@
     const officialCard=officialBlog
       ? blogCard(officialBlog,4)
       : '<a class="blog-card blog-card-official" href="'+url('blog/')+'"><div class="blog-photo"><span>☀️</span></div><div class="blog-card-info"><h3>おひさまゲーム部 公式ブログ</h3><div class="blog-author"><span class="blog-author-icon">☀️</span><span>公式</span></div></div></a>';
-    if(homeBlog) homeBlog.innerHTML=memberBlogs.slice(0,4).map(blogCard).join('')+officialCard;
+    if(homeBlog) homeBlog.innerHTML=memberBlogs.slice(0,3).map(blogCard).join('')+officialCard;
     const blogGrid=document.getElementById('blog-grid');
     const latestBlog=document.getElementById('blog-latest');
     const memberList=document.getElementById('blog-member-list');
