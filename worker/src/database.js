@@ -442,3 +442,329 @@ export async function removeDraftImage(env, input) {
   if (removed) await deleteCloudinaryImage(env, removed).catch(() => {});
   return result;
 }
+
+
+function normalizeWorkerSchedule(value) {
+  if (!value) return null;
+  const raw = String(value).trim();
+  if (!/(Z|[+-]\\d{2}:?\\d{2})$/i.test(raw)) {
+    throw new Error("予約日時はタイムゾーン付きISO 8601形式で入力してください。");
+  }
+  const date = new Date(raw);
+  if (!Number.isFinite(date.getTime()) || date.getTime() < Date.now() + 5 * 60 * 1000) {
+    throw new Error("予約日時は現在から5分以上先に設定してください。");
+  }
+  if (date.getTime() > Date.now() + 365 * 24 * 60 * 60 * 1000) {
+    throw new Error("予約日時は1年以内に設定してください。");
+  }
+  return date.toISOString();
+}
+
+export async function submitDraftForApproval(env, input) {
+  const { actorId, postId } = input || {};
+  assertValidDraftIdentity(actorId, postId);
+  const scheduledAt = normalizeWorkerSchedule(input?.scheduledAt);
+  const db = database(env);
+  return db.transaction(async tx => {
+    await assertWorkerWritesEnabled(tx, "承認申請");
+    const found = await tx.sql`
+      SELECT title, body_markdown AS body
+      FROM blog_posts
+      WHERE id = ${postId}::uuid AND author_discord_id = ${actorId} AND status = 'draft'
+      FOR UPDATE
+    `.collect();
+    const draft = found[0];
+    if (!draft) throw new Error("自分の下書きが見つかりません。記事IDと状態を確認してください。");
+    if (!String(draft.title || "").trim() || !String(draft.body || "").trim()) {
+      throw new Error("タイトルと本文を入力した下書きのみ申請できます。");
+    }
+    const updated = await tx.sql`
+      UPDATE blog_posts
+      SET status = 'pending', scheduled_at = ${scheduledAt}, updated_at = NOW()
+      WHERE id = ${postId}::uuid
+      RETURNING id, title, author_name AS "authorName", status, scheduled_at AS "scheduledAt"
+    `.collect();
+    const counts = await tx.sql`
+      SELECT COUNT(*)::int AS count FROM blog_images WHERE post_id = ${postId}::uuid
+    `.collect();
+    await tx.sql.exec`
+      INSERT INTO audit_logs
+        (actor_discord_id, action, target_type, target_id, before_state, after_state, success)
+      VALUES
+        (${actorId}, 'blog.draft_submit', 'blog_post', ${postId},
+         '{"status":"draft"}'::jsonb,
+         ${JSON.stringify({ status: "pending", scheduledAt })}::jsonb, true)
+    `;
+    return { ...updated[0], imageCount: Number(counts[0]?.count || 0) };
+  });
+}
+
+export async function getBlogReviewData(env, postId) {
+  const db = database(env);
+  const rows = await db.sql`
+    SELECT p.id, p.title, p.body_markdown AS body, p.author_name AS "authorName",
+           p.author_discord_id AS "authorId", p.status,
+           p.scheduled_at AS "scheduledAt",
+           COALESCE(
+             json_agg(json_build_object('url', i.public_url, 'position', i.position)
+                      ORDER BY i.position) FILTER (WHERE i.id IS NOT NULL),
+             '[]'::json
+           ) AS images
+    FROM blog_posts p
+    LEFT JOIN blog_images i ON i.post_id = p.id
+    WHERE p.id = ${postId}::uuid AND p.status = 'pending'
+    GROUP BY p.id
+    LIMIT 1
+  `.collect();
+  return rows[0] ?? null;
+}
+
+export async function approvePendingBlog(env, postId, approverId) {
+  assertValidDraftIdentity(approverId, postId);
+  const db = database(env);
+  return db.transaction(async tx => {
+    await assertWorkerWritesEnabled(tx, "ブログ承認");
+    const locked = await tx.sql`
+      SELECT author_discord_id AS "authorId", scheduled_at AS "scheduledAt"
+      FROM blog_posts WHERE id = ${postId}::uuid AND status = 'pending'
+      FOR UPDATE
+    `.collect();
+    if (!locked[0]) throw new Error("処理できません。記事が存在しないか、既に処理済みです。");
+    if (locked[0].authorId === approverId) throw new Error("投稿者本人は自分の記事を承認・却下できません。");
+    const latestEdit = await tx.sql`
+      SELECT editor_discord_id AS "editorId" FROM blog_post_versions
+      WHERE post_id = ${postId}::uuid ORDER BY id DESC LIMIT 1
+    `.collect();
+    if (latestEdit[0]?.editorId === approverId) {
+      throw new Error("記事を編集した管理者は、その編集内容を自分で承認できません。別の管理者に依頼してください。");
+    }
+    const scheduledAt = locked[0].scheduledAt ? new Date(locked[0].scheduledAt) : null;
+    const isFuture = scheduledAt && scheduledAt.getTime() > Date.now();
+    const updated = isFuture
+      ? await tx.sql`
+          UPDATE blog_posts
+          SET status = 'scheduled', approved_by_discord_id = ${approverId}, updated_at = NOW()
+          WHERE id = ${postId}::uuid AND status = 'pending'
+          RETURNING id, title, author_discord_id AS "authorId", status, scheduled_at AS "scheduledAt"
+        `.collect()
+      : await tx.sql`
+          UPDATE blog_posts
+          SET status = 'published', published_at = NOW(), scheduled_at = NULL,
+              updated_at = NOW(), approved_by_discord_id = ${approverId}
+          WHERE id = ${postId}::uuid AND status = 'pending'
+          RETURNING id, title, author_discord_id AS "authorId", status, scheduled_at AS "scheduledAt"
+        `.collect();
+    if (!updated[0]) throw new Error("処理できません。記事が既に処理済みです。");
+    if (isFuture) {
+      await tx.sql.exec`
+        INSERT INTO scheduled_jobs (job_type, target_id, run_at, status)
+        VALUES ('publish_blog', ${postId}, ${scheduledAt}, 'pending')
+        ON CONFLICT DO NOTHING
+      `;
+    }
+    await tx.sql.exec`
+      INSERT INTO audit_logs
+        (actor_discord_id, action, target_type, target_id, before_state, after_state, success)
+      VALUES
+        (${approverId}, 'blog.approve', 'blog_post', ${postId},
+         '{"status":"pending"}'::jsonb,
+         ${JSON.stringify({ status: isFuture ? "scheduled" : "published", scheduledAt: isFuture ? scheduledAt.toISOString() : null })}::jsonb,
+         true)
+    `;
+    return updated[0];
+  });
+}
+
+export async function rejectPendingBlog(env, postId, approverId, reason) {
+  assertValidDraftIdentity(approverId, postId);
+  const cleanReason = String(reason || "").trim();
+  if (!cleanReason) throw new Error("却下理由を入力してください。");
+  if (cleanReason.length > 1000) throw new Error("却下理由は1,000文字以内で入力してください。");
+  const db = database(env);
+  return db.transaction(async tx => {
+    await assertWorkerWritesEnabled(tx, "ブログ却下");
+    const locked = await tx.sql`
+      SELECT author_discord_id AS "authorId" FROM blog_posts
+      WHERE id = ${postId}::uuid AND status = 'pending'
+      FOR UPDATE
+    `.collect();
+    if (!locked[0]) throw new Error("処理できません。記事が存在しないか、既に処理済みです。");
+    if (locked[0].authorId === approverId) throw new Error("投稿者本人は自分の記事を承認・却下できません。");
+    const updated = await tx.sql`
+      UPDATE blog_posts
+      SET status = 'rejected', rejection_reason = ${cleanReason},
+          scheduled_at = NULL, updated_at = NOW()
+      WHERE id = ${postId}::uuid AND status = 'pending'
+      RETURNING id, title, author_discord_id AS "authorId", status
+    `.collect();
+    if (!updated[0]) throw new Error("処理できません。記事が既に処理済みです。");
+    await tx.sql.exec`
+      INSERT INTO audit_logs
+        (actor_discord_id, action, target_type, target_id, before_state, after_state, success)
+      VALUES
+        (${approverId}, 'blog.reject', 'blog_post', ${postId},
+         '{"status":"pending"}'::jsonb,
+         ${JSON.stringify({ status: "rejected", reason: cleanReason })}::jsonb, true)
+    `;
+    return { ...updated[0], reason: cleanReason };
+  });
+}
+
+function bytesToHex(bytes) {
+  return Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function hexToBytes(value) {
+  if (typeof value !== "string" || !/^[0-9a-f]{64}$/i.test(value)) return new Uint8Array();
+  return new Uint8Array(value.match(/.{2}/g).map(byte => Number.parseInt(byte, 16)));
+}
+
+function safeEqualBytes(left, right) {
+  if (left.length !== right.length) return false;
+  let difference = 0;
+  for (let index = 0; index < left.length; index++) difference |= left[index] ^ right[index];
+  return difference === 0;
+}
+
+async function otpHash(env, salt, code) {
+  if (typeof env.OTP_PEPPER !== "string" || new TextEncoder().encode(env.OTP_PEPPER).length < 32) {
+    throw new Error("OTP_PEPPER_NOT_CONFIGURED");
+  }
+  const key = await crypto.subtle.importKey(
+    "raw", new TextEncoder().encode(env.OTP_PEPPER),
+    { name: "HMAC", hash: "SHA-256" }, false, ["sign"]
+  );
+  const digest = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(salt + ":" + code));
+  return bytesToHex(new Uint8Array(digest));
+}
+
+function randomOtpCode() {
+  const range = 1_000_000;
+  const ceiling = Math.floor(0x1_0000_0000 / range) * range;
+  const value = new Uint32Array(1);
+  do { crypto.getRandomValues(value); } while (value[0] >= ceiling);
+  return String(value[0] % range).padStart(6, "0");
+}
+
+export async function issueOtpChallenge(env, input) {
+  const userId = String(input?.userId || "");
+  const action = String(input?.action || "");
+  if (!/^\\d{5,25}$/.test(userId) || !/^admin_[a-z_]{1,60}$/.test(action)) {
+    throw new Error("本人確認情報が不正です。");
+  }
+  const code = randomOtpCode();
+  const saltBytes = crypto.getRandomValues(new Uint8Array(16));
+  const salt = bytesToHex(saltBytes);
+  const codeHash = await otpHash(env, salt, code);
+  const db = database(env);
+  const result = await db.transaction(async tx => {
+    await tx.sql`SELECT pg_advisory_xact_lock(hashtext(${userId}))`.collect();
+    const counts = await tx.sql`
+      SELECT COUNT(*)::int AS count FROM otp_challenges
+      WHERE discord_user_id = ${userId} AND created_at > NOW() - interval '1 hour'
+    `.collect();
+    if (Number(counts[0]?.count || 0) >= 4) {
+      throw new Error("確認コードの発行は1時間に最大4回（初回＋再発行3回）です。時間をおいて再試行してください。");
+    }
+    await tx.sql.exec`
+      UPDATE otp_challenges
+      SET invalidated_at = NOW()
+      WHERE discord_user_id = ${userId} AND action = ${action}
+        AND completed_at IS NULL AND invalidated_at IS NULL
+    `;
+    const created = await tx.sql`
+      INSERT INTO otp_challenges
+        (discord_user_id, action, payload, code_salt, code_hash, expires_at)
+      VALUES
+        (${userId}, ${action}, ${JSON.stringify(input.payload || {})}::jsonb,
+         ${salt}, ${codeHash}, NOW() + interval '5 minutes')
+      RETURNING id
+    `.collect();
+    await tx.sql.exec`
+      INSERT INTO audit_logs
+        (actor_discord_id, action, target_type, target_id, after_state, success)
+      VALUES
+        (${userId}, 'auth.otp_issued', 'otp_challenge', ${created[0].id},
+         '{"expiresInSeconds":300}'::jsonb, true)
+    `;
+    return created[0].id;
+  });
+  return { id: result, code };
+}
+
+export async function invalidateOtpChallenge(env, challengeId, userId) {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(challengeId || ""))) return false;
+  const db = database(env);
+  const changed = await db.sql`
+    UPDATE otp_challenges
+    SET invalidated_at = NOW()
+    WHERE id = ${challengeId}::uuid AND discord_user_id = ${userId}
+      AND completed_at IS NULL AND invalidated_at IS NULL
+    RETURNING id
+  `.collect();
+  return changed.length > 0;
+}
+
+export async function verifyOtpChallenge(env, input) {
+  const userId = String(input?.userId || "");
+  const challengeId = String(input?.challengeId || "");
+  const code = String(input?.code || "");
+  if (!/^\\d{5,25}$/.test(userId) ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(challengeId)) {
+    return { ok: false, reason: "この確認コードは無効、または使用済みです。" };
+  }
+  const db = database(env);
+  return db.transaction(async tx => {
+    const rows = await tx.sql`
+      SELECT *, (expires_at <= NOW()) AS expired
+      FROM otp_challenges
+      WHERE id = ${challengeId}::uuid AND discord_user_id = ${userId}
+      FOR UPDATE
+    `.collect();
+    const challenge = rows[0];
+    if (!challenge || challenge.completed_at || challenge.invalidated_at) {
+      return { ok: false, reason: "この確認コードは無効、または使用済みです。" };
+    }
+    if (challenge.expired) {
+      await tx.sql.exec`UPDATE otp_challenges SET invalidated_at = NOW() WHERE id = ${challengeId}::uuid`;
+      return { ok: false, reason: "確認コードの有効期限（5分）が切れています。承認ボタンから再発行してください。" };
+    }
+    if (Number(challenge.attempts) >= 3) {
+      return { ok: false, reason: "入力失敗が3回に達したため、この確認コードは無効です。" };
+    }
+    const normalized = /^\\d{6}$/.test(code) ? code : "invalid";
+    const expected = hexToBytes(challenge.code_hash);
+    const actual = hexToBytes(await otpHash(env, challenge.code_salt, normalized));
+    if (!safeEqualBytes(expected, actual)) {
+      const attempts = Number(challenge.attempts) + 1;
+      await tx.sql.exec`
+        UPDATE otp_challenges
+        SET attempts = ${attempts},
+            invalidated_at = CASE WHEN ${attempts} >= 3 THEN NOW() ELSE invalidated_at END
+        WHERE id = ${challengeId}::uuid
+      `;
+      await tx.sql.exec`
+        INSERT INTO audit_logs
+          (actor_discord_id, action, target_type, target_id, after_state, success, detail)
+        VALUES
+          (${userId}, 'auth.otp_failed', 'otp_challenge', ${challengeId},
+           ${JSON.stringify({ attempts })}::jsonb, false, '確認コード不一致。コード値は記録しない')
+      `;
+      return {
+        ok: false,
+        reason: attempts >= 3
+          ? "入力失敗が3回に達しました。承認ボタンから新しい確認コードを発行してください。"
+          : "確認コードが違います。残り " + (3 - attempts) + " 回です。"
+      };
+    }
+    await tx.sql.exec`UPDATE otp_challenges SET completed_at = NOW() WHERE id = ${challengeId}::uuid`;
+    await tx.sql.exec`
+      INSERT INTO audit_logs
+        (actor_discord_id, action, target_type, target_id, after_state, success)
+      VALUES
+        (${userId}, 'auth.otp_verified', 'otp_challenge', ${challengeId},
+         '{"verified":true}'::jsonb, true)
+    `;
+    return { ok: true, action: challenge.action, payload: challenge.payload };
+  });
+}
