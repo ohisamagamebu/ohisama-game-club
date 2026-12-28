@@ -18,3 +18,5 @@
 /* Homepage TOPICS: let the slider lead without a section heading. */
 .home-topics{padding-top:38px}
 .home-topics .section-head{display:none}
+
+.blog-type-label{display:inline-block;margin:0 0 7px;padding:4px 9px;border-radius:999px;background:#fff0ad;color:#8c6710;font-size:9px;font-weight:800;letter-spacing:1px}.blog-card-official .blog-type-label{background:#ffe0a3;color:#8b4f00}.blog-card-official .blog-photo{outline:2px solid #efc35d;outline-offset:2px}
