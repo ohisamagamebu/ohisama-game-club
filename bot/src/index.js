@@ -308,6 +308,7 @@ client.on(Events.InteractionCreate,async i=>{
       if(!isAdmin(i))return i.reply({content:'管理者専用機能です。',ephemeral:true});
       await i.deferReply({ephemeral:true});
       const reason=i.options.getString('reason',true).trim();
+      if(!reason)return i.editReply('停止理由を入力してください。');
       const changed=await activateEmergencyStop(i.user.id,reason);
       if(!changed)return i.editReply('すでに緊急停止中です。/emergency-status で状態を確認できます。');
       await adminLog('🚨 EMERGENCY STOP by '+i.user.id+'\\nReason: '+reason);
@@ -317,6 +318,7 @@ client.on(Events.InteractionCreate,async i=>{
       if(!isAdmin(i))return i.reply({content:'管理者専用機能です。',ephemeral:true});
       await i.deferReply({ephemeral:true});
       const reason=i.options.getString('reason',true).trim();
+      if(!reason)return i.editReply('復旧理由を入力してください。');
       if(i.options.getBoolean('safety-confirmed')!==true) return i.editReply('安全確認が完了していないため、解除申請は作成できません。');
       const result=await createEmergencyReleaseRequest(i.user.id,reason);
       await sendEmergencyReleaseCard(result.request);
