@@ -1,0 +1,31 @@
+name: Backup tooling CI
+
+on:
+  push:
+    branches: [feature/cloudflare-workers-migration]
+    paths:
+      - "scripts/prisma-backup-crypto.mjs"
+      - "scripts/prisma-backup-crypto.test.mjs"
+      - "scripts/prisma-backup.mjs"
+      - ".github/workflows/backup-tooling-ci.yml"
+  pull_request:
+    paths:
+      - "scripts/prisma-backup-crypto.mjs"
+      - "scripts/prisma-backup-crypto.test.mjs"
+      - "scripts/prisma-backup.mjs"
+      - ".github/workflows/backup-tooling-ci.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  backup-tooling:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --check scripts/prisma-backup-crypto.mjs
+      - run: node --check scripts/prisma-backup.mjs
+      - run: node --test scripts/prisma-backup-crypto.test.mjs
