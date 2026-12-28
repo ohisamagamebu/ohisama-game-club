@@ -26,6 +26,18 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+    minio:
+      image: minio/minio:latest
+      env:
+        MINIO_ROOT_USER: ci-minio-access
+        MINIO_ROOT_PASSWORD: ci-minio-secret
+      ports:
+        - 9000:9000
+      options: >-
+        --health-cmd "curl -f http://localhost:9000/minio/health/live || exit 1"
+        --health-interval 5s
+        --health-timeout 5s
+        --health-retries 20
     defaults:
       run:
         working-directory: bot
@@ -37,10 +49,12 @@ jobs:
       DATABASE_SSL: "false"
       ADMIN_REVIEW_CHANNEL_ID: "123456789012345678"
       ADMIN_LOG_CHANNEL_ID: "123456789012345678"
-      S3_ENDPOINT: https://s3.example.invalid
-      S3_BUCKET: ci-only-bucket
-      S3_ACCESS_KEY_ID: ci-only-access
-      S3_SECRET_ACCESS_KEY: ci-only-secret
+      S3_ENDPOINT: http://localhost:9000
+      S3_REGION: us-east-1
+      S3_FORCE_PATH_STYLE: "true"
+      S3_BUCKET: ohisama-ci-backups
+      S3_ACCESS_KEY_ID: ci-minio-access
+      S3_SECRET_ACCESS_KEY: ci-minio-secret
       OTP_PEPPER: ci-only-otp-pepper-not-a-production-secret-123456789
       BACKUP_ENCRYPTION_KEY: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     steps:
@@ -69,9 +83,10 @@ jobs:
             pg_dump -h 127.0.0.1 -U postgres -d ohisama_restore_source --format=custom --no-owner --no-acl --file=/backup/ohisama-restore-smoke.dump
           '
           node test/backup-restore-smoke.js "${RUNNER_TEMP}/ohisama-restore-smoke.dump" "${RUNNER_TEMP}/ohisama-payload.enc" "${RUNNER_TEMP}/ohisama-encrypted.dump" "${RUNNER_TEMP}/ohisama-decrypted.dump"
+          node test/s3-backup-restore-smoke.js "${RUNNER_TEMP}/ohisama-encrypted.dump" "${RUNNER_TEMP}/ohisama-s3-downloaded.enc" "${RUNNER_TEMP}/ohisama-s3-decrypted.dump" "${RUNNER_TEMP}/ohisama-restore-smoke.dump"
           docker run --rm --network host -e PGPASSWORD=postgres -v "${RUNNER_TEMP}:/backup" postgres:16 bash -euc '
             createdb -h 127.0.0.1 -U postgres ohisama_restore_target
-            pg_restore -h 127.0.0.1 -U postgres -d ohisama_restore_target --no-owner --no-acl /backup/ohisama-decrypted.dump
+            pg_restore -h 127.0.0.1 -U postgres -d ohisama_restore_target --no-owner --no-acl /backup/ohisama-s3-decrypted.dump
             test "$(psql -h 127.0.0.1 -U postgres -d ohisama_restore_target -Atc "SELECT payload FROM restore_smoke WHERE id=42")" = "backup-smoke-ok"
             pg_restore --list /backup/ohisama-decrypted.dump >/dev/null
           '
