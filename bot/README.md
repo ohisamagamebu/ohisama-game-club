@@ -64,6 +64,8 @@ Discordで投稿を受け付け、管理者の承認後に公開するBot/APIで
 ## 本番導入
 本番ホスト・Secret設定・Discord導入・マイグレーション・初回リリースの順番は [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) を参照してください。現時点で本番接続・Bot招待・本番マイグレーションは未実施です。
 
+本番公開へ進む前に、[本番公開前の最終準備チェックリスト](docs/PRODUCTION_READINESS.md)を順番に実施してください。CI成功だけでは本番環境の準備完了とは判定しません。
+
 ## セットアップ
 1. PostgreSQLとS3互換ストレージを用意します。
 2. `.env.example` を `.env` にコピーし、Discord Developer PortalのBot Token等を設定します。`OTP_PEPPER` は `openssl rand -hex 32` で生成した値に置き換えてください。自動バックアップを有効にする場合は `BACKUP_ENCRYPTION_KEY` に別途生成した32バイト鍵を設定します（空欄なら自動バックアップは無効）。本番運用ではバックアップ鍵の設定と隔離環境への復元訓練を必須としてください。Tokenや秘密鍵をGitHubへコミットしないでください。
