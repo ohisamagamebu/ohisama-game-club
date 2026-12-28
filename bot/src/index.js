@@ -7,7 +7,7 @@ import {audit} from './services/audit.js';
 import {addDraftImage,approvePost,editPostForReapproval,listMyDrafts,publishDueScheduledPosts,rejectPost,removeDraftImage,replaceDraftImage,saveDraft,submitDraftForApproval,submitPost,updateDraft} from './services/blog.js';
 import {issueOtpChallenge,invalidateOtpChallenge,verifyOtpChallenge} from './services/otp.js';
 import {grantRecoveryProxy,hasProxyPermission,listProxyDelegations,revokeProxyDelegation} from './services/delegations.js';
-import {createManualBackup,listBackups,verifyBackup} from './services/backups.js';
+import {createAutomaticBackup,createManualBackup,expireOldBackups,listBackups,verifyBackup} from './services/backups.js';
 
 const client=new Client({intents:[GatewayIntentBits.Guilds,GatewayIntentBits.GuildMembers]});
 const app=express();
@@ -619,6 +619,32 @@ client.once(Events.ClientReady,c=>{
   publishScheduled();
   const scheduledTimer=setInterval(publishScheduled,30*1000);
   scheduledTimer.unref();
+  if(config.backupEncryptionKey){
+    const runDailyBackup=async()=>{
+      try{
+        const result=await createAutomaticBackup();
+        await adminLog('AUTOMATIC DATABASE BACKUP COMPLETED: '+result.id);
+        const expired=await expireOldBackups(30);
+        if(expired)await adminLog('DATABASE BACKUP RETENTION: '+expired+' backup(s) expired after 30 days');
+      }catch(error){
+        console.error('[automatic backup]',error);
+        await adminLog('AUTOMATIC DATABASE BACKUP ERROR: '+String(error.message||error).slice(0,500));
+      }
+    };
+    const now=Date.now();
+    let nextTokyoThree=Date.UTC(new Date(now).getUTCFullYear(),new Date(now).getUTCMonth(),new Date(now).getUTCDate(),18,0,0,0);
+    if(nextTokyoThree<=now)nextTokyoThree+=24*60*60*1000;
+    const firstDelay=nextTokyoThree-now;
+    const backupTimer=setTimeout(()=>{
+      runDailyBackup();
+      const dailyTimer=setInterval(runDailyBackup,24*60*60*1000);
+      dailyTimer.unref();
+    },firstDelay);
+    backupTimer.unref();
+    runDailyBackup().catch(error=>console.error('[initial backup]',error));
+  }else{
+    await adminLog('AUTOMATIC DATABASE BACKUPS DISABLED: BACKUP_ENCRYPTION_KEY is not configured');
+  }
 });
 client.on(Events.Error,e=>console.error('[discord]',e));
 const server=app.listen(config.port,()=>console.log('Public API listening on port '+config.port));
