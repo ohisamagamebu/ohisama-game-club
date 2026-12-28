@@ -44,13 +44,15 @@ export const commands = [
     .addStringOption(o=>o.setName('body3').setDescription('本文3/3（最大2,000文字）').setMaxLength(2000)),
   new SlashCommandBuilder().setName('blog-my-drafts').setDescription('自分のブログ下書きを一覧表示します'),
   new SlashCommandBuilder().setName('blog-submit-draft').setDescription('保存した下書きを承認申請へ送ります')
-    .addStringOption(o=>o.setName('post-id').setDescription('下書きID').setRequired(true)),
+    .addStringOption(o=>o.setName('post-id').setDescription('下書きID').setRequired(true))
+    .addStringOption(o=>o.setName('publish-at').setDescription('予約日時（ISO 8601・例 2027-01-10T12:00:00+09:00）')),
   new SlashCommandBuilder().setName('blog-submit').setDescription('ブログ記事を承認申請します')
     .addStringOption(o=>o.setName('title').setDescription('タイトル（100文字以内）').setMaxLength(100).setRequired(true))
     .addStringOption(o=>o.setName('body1').setDescription('本文1/3（最大4,000文字）').setMaxLength(4000).setRequired(true))
     .addStringOption(o=>o.setName('body2').setDescription('本文2/3（最大4,000文字）').setMaxLength(4000))
     .addStringOption(o=>o.setName('body3').setDescription('本文3/3（最大2,000文字）').setMaxLength(2000))
     .addBooleanOption(o=>o.setName('official').setDescription('公式ブログとして投稿（管理者専用）'))
+    .addStringOption(o=>o.setName('publish-at').setDescription('予約日時（ISO 8601・例 2027-01-10T12:00:00+09:00）'))
     .addAttachmentOption(o=>o.setName('photo1').setDescription('写真1'))
     .addAttachmentOption(o=>o.setName('photo2').setDescription('写真2'))
     .addAttachmentOption(o=>o.setName('photo3').setDescription('写真3'))
