@@ -265,7 +265,7 @@ export async function updateBlogDraft(env, input) {
 
 
 function assertValidDraftIdentity(actorId, postId) {
-  if (typeof actorId !== "string" || !/^\\d{5,25}$/.test(actorId)) throw new Error("INVALID_DISCORD_USER_ID");
+  if (typeof actorId !== "string" || !/^\d{5,25}$/.test(actorId)) throw new Error("INVALID_DISCORD_USER_ID");
   if (typeof postId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(postId)) {
     throw new Error("下書きIDの形式が正しくありません。");
   }
