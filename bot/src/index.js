@@ -315,11 +315,16 @@ async function startEmergencyReleaseOtp(interaction,requestId,decision){
   const request=found.rows[0];
   if(!request||request.status!=='pending'||!request.active) return interaction.editReply('この解除申請は存在しない、処理済み、または期限切れです。');
   if(request.requested_by_discord_id===interaction.user.id) return interaction.editReply('申請者本人は自分の申請を承認・却下できません。');
-  const challenge=await issueOtpChallenge({
-    userId:interaction.user.id,
-    action:'emergency_release_'+decision,
-    payload:{requestId,decision,channelId:interaction.channelId,messageId:interaction.message.id}
-  });
+  let challenge;
+  try{
+    challenge=await issueOtpChallenge({
+      userId:interaction.user.id,
+      action:'emergency_release_'+decision,
+      payload:{requestId,decision,channelId:interaction.channelId,messageId:interaction.message.id}
+    });
+  }catch(error){
+    return interaction.editReply(String(error.message||'本人確認コードを発行できませんでした。').slice(0,1500));
+  }
   try{
     const user=await client.users.fetch(interaction.user.id);
     await user.send('おひさまゲーム部 管理操作の本人確認コードです。\n\n確認コード：'+challenge.code+'\n有効期限：5分\nこのコードは誰にも共有しないでください。');
