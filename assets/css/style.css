@@ -158,3 +158,8 @@
 
 .blog-load-more-wrap{display:flex;justify-content:center;margin-top:32px}
 .blog-load-more-wrap [hidden]{display:none}
+
+.blog-search-label{display:block;margin:22px 0 8px;font-weight:700}
+.blog-search-input{display:block;width:100%;max-width:560px;min-height:48px;padding:12px 16px;border:1px solid var(--line,#d8d8d8);border-radius:10px;background:var(--surface,#fff);color:inherit;font:inherit}
+.blog-search-input:focus{outline:2px solid var(--accent,#79bfe8);outline-offset:2px}
+.blog-result-count{margin:10px 0 0;color:var(--muted,#777);font-size:.9rem}
