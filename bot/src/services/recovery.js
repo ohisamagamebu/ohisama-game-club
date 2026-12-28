@@ -275,7 +275,7 @@ export async function updateIncident({ incidentId, actorId, status, rootCause, i
   }
   let parsedStoppedAt = null;
   if (stoppedAt) {
-    if (typeof stoppedAt !== 'string' || !/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(?::\\d{2}(?:\\.\\d{1,3})?)?(?:Z|[+-]\\d{2}:\\d{2})$/.test(stoppedAt) || !Number.isFinite(Date.parse(stoppedAt))) {
+    if (typeof stoppedAt !== 'string' || !/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(?::[0-9]{2}(?:\.[0-9]{1,3})?)?(?:Z|[+-][0-9]{2}:[0-9]{2})$/.test(stoppedAt) || !Number.isFinite(Date.parse(stoppedAt))) {
       throw new Error('停止時刻はタイムゾーン付きISO 8601形式で入力してください。');
     }
     parsedStoppedAt = new Date(stoppedAt).toISOString();
