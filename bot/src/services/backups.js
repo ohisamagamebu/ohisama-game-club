@@ -117,7 +117,7 @@ export async function createManualBackup(actorId) {
     await pool.query(
       "INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,after_state,success) VALUES($1,'backup.manual_create','backup_run',$2,$3::jsonb,true)",
       [actorId, id, JSON.stringify({ storageKey, checksum, sizeBytes: fullInfo.size })]
-    );
+    ).catch(error => console.error('[backup audit]', error));
     return { id, storageKey, checksum, sizeBytes: fullInfo.size };
   } catch (error) {
     if (runCreated) await updateRun(id, 'failed', { detail: { error: String(error.message || error).slice(0,1000) } }).catch(() => {});
