@@ -334,6 +334,7 @@ client.on(Events.InteractionCreate,async i=>{
       if(!isAdmin(i))return i.reply({content:'サーバー管理者・ブログ管理者専用機能です。',ephemeral:true});
       await i.deferReply({ephemeral:true});
       const target=i.options.getUser('member',true),hours=i.options.getInteger('hours',true);
+      if(target.bot)return i.editReply('Botアカウントには代理権限を付与できません。');
       const delegation=await grantRecoveryProxy({userId:target.id,grantedBy:i.user.id,hours});
       await adminLog('PROXY RECOVERY GRANTED: '+delegation.id+' to '+target.id+' by '+i.user.id);
       return i.editReply('代理権限を付与しました。\n対象：'+target.tag+'\n権限：復旧進捗の更新のみ\n期限：'+new Date(delegation.valid_until).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})+'\nID：'+delegation.id+'\n※緊急停止・解除・承認・投稿管理はできません。');
