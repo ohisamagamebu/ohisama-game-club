@@ -36,10 +36,15 @@ test('incident-linked recovery workflow enforces independent review and snapshot
       rootCause: 'CI test root cause', impact: 'CI-only isolated database',
       prevention: 'CI cleanup', stoppedAt
     });
-    await pool.query(
-      "UPDATE incidents SET status='monitoring',recovered_at=NOW(),monitoring_until=NOW()+INTERVAL '24 hours' WHERE id=$1",
-      [incidentId]
-    );
+    const monitoring = await updateIncident({
+      incidentId, actorId: 'ci-incident-admin', status: 'monitoring',
+      rootCause: 'CI test root cause', impact: 'CI-only isolated database',
+      prevention: 'CI cleanup'
+    });
+    assert.ok(monitoring.recovered_at, 'entering monitoring records the recovery time');
+    assert.ok(new Date(monitoring.monitoring_until).getTime() > Date.now() + 23 * 60 * 60 * 1000,
+      'entering monitoring starts a fresh 24-hour monitoring window');
+    assert.ok(monitoring.monitoring_last_check_at, 'monitoring starts with a continuity checkpoint');
     await assert.rejects(
       updateIncident({
         incidentId, actorId: 'ci-incident-admin', status: 'open',
