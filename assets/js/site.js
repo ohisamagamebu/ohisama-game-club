@@ -11,7 +11,7 @@
   if (header) header.innerHTML = `
     <header class="site-header"><a class="brand" href="${url('')}"><span class="brand-sun">☀</span><span>おひさまゲーム部<small>OHISAMA GAMING CLUB</small></span></a>
     <button class="menu-toggle" aria-label="メニューを開く" aria-expanded="false">☰</button>
-    <nav class="nav"><a href="${url('')}">HOME</a><a href="${url('about/')}">ABOUT</a><a href="${url('member/')}">MEMBER</a><a href="${url('news/')}">NEWS</a><a href="${url('sponsor/')}">SPONSOR</a><a href="${url('contact/')}">CONTACT</a></nav></header>`;
+    <nav class="nav"><a href="${url('')}">HOME</a><a href="${url('about/')}">ABOUT</a><a href="${url('member/')}">MEMBER</a><a href="${url('news/')}">NEWS</a><a href="${url('blog/')}">BLOG</a><a href="${url('sponsor/')}">SPONSOR</a><a href="${url('contact/')}">CONTACT</a></nav></header>`;
   if (footer) footer.innerHTML = `<footer class="site-footer"><div class="wrap footer-main"><div><a class="footer-brand" href="${url('')}">☀ おひさまゲーム部</a><p>緩く、楽しく。</p><small>OHISAMA GAMING CLUB</small></div><nav><a href="${url('')}">HOME</a><a href="${url('about/')}">ABOUT</a><a href="${url('member/')}">MEMBER</a><a href="${url('news/')}">NEWS</a><a href="${url('sponsor/')}">SPONSOR</a><a href="${url('contact/')}">CONTACT</a><a href="${xUrl}" target="_blank" rel="noopener">OFFICIAL X ↗</a></nav></div><div class="footer-bottom">© OHISAMA GAMING CLUB <span>ONE TEAM. ONE SUN.</span></div></footer>`;
 
   const toggle = document.querySelector('.menu-toggle');
@@ -32,8 +32,9 @@
 
   Promise.all([
     fetch(url('data/news.json')).then(r => r.json()).catch(() => []),
-    fetch(url('data/members.json')).then(r => r.json()).catch(() => [])
-  ]).then(([news, members]) => {
+    fetch(url('data/members.json')).then(r => r.json()).catch(() => []),
+    fetch(url('data/blog.json')).then(r => r.json()).catch(() => [])
+  ]).then(([news, members, blogs]) => {
     news.sort((a,b) => b.date.localeCompare(a.date));
     const partners = []; // スポンサーが決まったらここに追加
     const partnerHTML = partners.length ? partners.map(p => `<a class="partner-logo" href="${esc(p.url || '#')}" target="_blank" rel="noopener">${esc(p.name)}</a>`).join('') : '<span class="partner-empty">パートナー情報は決まり次第掲載します ☀</span>';
@@ -65,7 +66,7 @@
 
     const newsCard = n => `<a class="news-card" href="${articleUrl(n.id)}"><div class="news-art">${esc(n.visual || '☀️')}</div><div class="news-card-body"><div class="news-meta"><span class="news-tag">${esc(n.category || categoryLabel(n.categoryKey))}</span><time>${dateFmt(n.date)}</time></div><h3>${esc(n.title)}</h3><p>${esc(n.summary)}</p><b>READ MORE →</b></div></a>`;
     const homeNews = document.getElementById('home-news');
-    if (homeNews) homeNews.innerHTML = news.slice(0,3).map(n=>`<a class="news-row" href="${articleUrl(n.id)}"><span class="news-tag">${esc(n.category || categoryLabel(n.categoryKey))}</span><span class="news-row-title">${esc(n.title)}</span><time>${dateFmt(n.date)}</time><b>→</b></a>`).join('') || '<p class="empty-state">ニュースを準備中です。</p>';
+    if (homeNews) homeNews.innerHTML = news.slice(0,5).map(n=>`<a class="news-row" href="${articleUrl(n.id)}"><span class="news-tag">${esc(n.category || categoryLabel(n.categoryKey))}</span><span class="news-row-title">${esc(n.title)}</span><time>${dateFmt(n.date)}</time><b>→</b></a>`).join('') || '<p class="empty-state">ニュースを準備中です。</p>';
 
     const newsGrid = document.getElementById('news-grid');
     if (newsGrid) {
@@ -80,6 +81,20 @@
       const article = document.getElementById('news-article');
       if (article && n) article.innerHTML = `<div class="article-head"><span class="news-tag">${esc(n.category || categoryLabel(n.categoryKey))}</span><time>${dateFmt(n.date)}</time><h1>${esc(n.title)}</h1><p>${esc(n.summary)}</p></div><div class="article-art">${esc(n.visual || '☀️')}</div><div class="article-body">${(n.body||[]).map(p=>`<p>${esc(p)}</p>`).join('')}</div><a class="btn btn-outline" href="${url('news/')}">← NEWS一覧へ戻る</a>`;
       else if(article) article.innerHTML='<p class="empty-state">記事が見つかりませんでした。</p><a href="'+url('news/')+'">NEWS一覧へ</a>';
+    }
+
+
+    blogs.sort((a,b) => b.date.localeCompare(a.date));
+    const blogUrl = id => url(`blog/detail/?id=${encodeURIComponent(id)}`);
+    const blogCard = (b,i) => `<a class="blog-card" href="${blogUrl(b.id)}"><div class="blog-photo">${b.image ? `<img src="${esc(b.image)}" alt="">` : `<span>${esc(b.visual || '☀️')}</span>`}</div><div class="blog-card-info"><h3>${esc(b.title)}</h3><div class="blog-author"><span class="blog-author-icon">${esc(b.authorIcon || '☀️')}</span><span>${esc(b.author || 'おひさまゲーム部')}</span><time>${dateFmt(b.date)}</time></div></div></a>`;
+    const homeBlog=document.getElementById('home-blog');
+    if(homeBlog) homeBlog.innerHTML=blogs.slice(0,5).map(blogCard).join('') || '<p class="empty-state">公式ブログは準備中です。</p>';
+    const blogGrid=document.getElementById('blog-grid');
+    if(blogGrid) blogGrid.innerHTML=blogs.map(blogCard).join('') || '<p class="empty-state">ブログ記事を準備中です。</p>';
+    if(page==='blog-detail'){
+      const id=new URLSearchParams(location.search).get('id'), b=blogs.find(x=>x.id===id), el=document.getElementById('blog-article');
+      if(el && b) el.innerHTML=`<article class="article"><div class="article-head"><p class="eyebrow">OFFICIAL BLOG</p><h1>${esc(b.title)}</h1><p>${esc(b.author || 'おひさまゲーム部')} ・ ${dateFmt(b.date)}</p></div><div class="article-art">${b.image ? `<img src="${esc(b.image)}" alt="">` : esc(b.visual || '☀️')}</div><div class="article-body">${(b.body||[]).map(p=>`<p>${esc(p)}</p>`).join('')}</div><a class="btn btn-outline" href="${url('blog/')}">← BLOG一覧へ戻る</a></article>`;
+      else if(el) el.innerHTML='<p class="empty-state">記事が見つかりませんでした。</p><a href="'+url('blog/')+'">BLOG一覧へ</a>';
     }
 
     const memberCard = m => `<a class="member-card" href="${memberUrl(m.id)}"><span class="member-avatar">${esc(m.icon || '☀️')}</span><b>${esc(m.name)}</b></a>`;
