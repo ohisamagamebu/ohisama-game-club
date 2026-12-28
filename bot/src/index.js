@@ -11,9 +11,11 @@ import {grantRecoveryProxy,hasProxyPermission,listProxyDelegations,revokeProxyDe
 import {approveRecoveryTask,assignRecoveryTask,completeRecoveryTask,createIncident,createRecoveryTask,getRecoveryReport,listIncidents,listRecoveryTaskAssignments,listRecoveryTasks,processRecoveryTaskDeadlines,testRecoveryTask,updateIncident,updateRecoveryTask} from './services/recovery.js';
 import {createAutomaticBackup,createManualBackup,expireOldBackups,listBackups,previewBackupRestore,verifyBackup} from './services/backups.js';
 import {createWebsiteMember,listWebsiteMembers,setWebsiteMemberActive,updateWebsiteMember} from './services/members.js';
+import {createFixedWindowRateLimiter} from './services/rate-limit.js';
 
 const client=new Client({intents:[GatewayIntentBits.Guilds,GatewayIntentBits.GuildMembers]});
 const app=express();
+app.set('trust proxy',config.trustProxyHops);
 app.use(helmet()); app.use(express.json({limit:'32kb'}));
 app.use((req,res,next)=>{
   const origin=req.headers.origin;
@@ -65,7 +67,13 @@ app.get('/api/blogs/:identifier',async(req,res)=>{
     return res.json(post);
   }catch(e){console.error(e);res.status(500).json({error:'ブログ記事を取得できませんでした。'});}
 });
+const consumeBlogViewRequest = createFixedWindowRateLimiter({ limit: 20, windowMs: 60_000, maxKeys: 10000 });
 app.post('/api/blogs/:identifier/view',async(req,res)=>{
+  const rate = consumeBlogViewRequest(req.ip || req.socket.remoteAddress);
+  if (!rate.allowed) {
+    res.setHeader('Retry-After', String(rate.retryAfterSeconds));
+    return res.status(429).json({error:'閲覧記録の送信回数が上限に達しました。しばらくしてから再試行してください。'});
+  }
   const origin=req.headers.origin;
   if(origin&&origin!==config.publicSiteOrigin)return res.sendStatus(403);
   const visitorId=req.body?.visitorId;
