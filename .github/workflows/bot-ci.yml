@@ -73,7 +73,7 @@ jobs:
           node test/backup-restore-smoke.js "${RUNNER_TEMP}/ohisama-restore-smoke.dump" "${RUNNER_TEMP}/ohisama-payload.enc" "${RUNNER_TEMP}/ohisama-encrypted.dump" "${RUNNER_TEMP}/ohisama-decrypted.dump"
       - name: Start MinIO S3-compatible storage
         run: |
-          docker run -d --name ohisama-minio -p 9000:9000 -e MINIO_ROOT_USER="$S3_ACCESS_KEY_ID" -e MINIO_ROOT_PASSWORD="$S3_SECRET_ACCESS_KEY" minio/minio:latest server /data
+          docker run -d --name ohisama-minio -p 9000:9000 -e MINIO_ROOT_USER="$S3_ACCESS_KEY_ID" -e MINIO_ROOT_PASSWORD="$S3_SECRET_ACCESS_KEY" quay.io/minio/minio:latest server /data
       - name: Wait for MinIO S3-compatible storage
         run: |
           for attempt in $(seq 1 30); do
