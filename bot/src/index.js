@@ -934,7 +934,7 @@ client.on(Events.InteractionCreate,async i=>{
       if(verification.action==='admin_blog_image_cleanup'){
         const result=await cleanupOrphanedBlogImages({actorId:i.user.id,execute:true,minimumAgeHours:payload.minimumAgeHours||24});
         await adminLog('BLOG IMAGE CLEANUP: scanned='+result.scanned+' orphaned='+result.orphanCount+' deleted='+result.deletedCount+' by '+i.user.id);
-        return i.editReply('本人確認が完了し、画像整理を実行しました。\\n調査：'+result.scanned+'件\\n候補：'+result.orphanCount+'件\\n削除：'+result.deletedCount+'件\\n失敗：'+(result.failedCount||0)+'件'+((result.failedCount||0)>0?'\\n一部の削除に失敗しました。監査ログを確認してください。':''));
+        return i.editReply('本人確認が完了し、画像整理を実行しました。\n調査：'+result.scanned+'件\n候補：'+result.orphanCount+'件\n削除：'+result.deletedCount+'件\n失敗：'+(result.failedCount||0)+'件'+((result.failedCount||0)>0?'\n一部の削除に失敗しました。監査ログを確認してください。':''));
       }
       if(verification.action==='admin_blog_approve'){
         const post=await approvePost(payload.postId,i.user.id);
