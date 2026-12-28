@@ -103,6 +103,7 @@ async function runEnhancedMonitoring(){
     let databaseHealthy=true;
     try{await healthCheck();}catch{databaseHealthy=false;}
     const botHealthy=client.isReady();
+    if(!databaseHealthy){console.error('[post-recovery monitoring] database health check failed');return;}
     let externalSiteHealthy=true;
     if(config.publicSiteHealthUrl){
       try{
@@ -111,7 +112,6 @@ async function runEnhancedMonitoring(){
         await response.body?.cancel().catch(()=>{});
       }catch{externalSiteHealthy=false;}
     }
-    if(!databaseHealthy){console.error('[post-recovery monitoring] database health check failed');return;}
     for(const incident of active.rows){
       const lastCheckAt=incident.monitoring_last_check_at?new Date(incident.monitoring_last_check_at).getTime():0;
       if(!lastCheckAt || Date.now()-lastCheckAt>15*60*1000){
@@ -155,7 +155,7 @@ async function runEnhancedMonitoring(){
           continue;
         }
       }
-      if(new Date(incident.monitoring_until).getTime()<=Date.now() && botHealthy){
+      if(new Date(incident.monitoring_until).getTime()<=Date.now() && botHealthy && externalSiteHealthy){
         const done=await query("UPDATE incidents SET status='resolved',resolved_at=COALESCE(resolved_at,NOW()),updated_at=NOW() WHERE id=$1 AND status='monitoring' RETURNING id",[incident.id]);
         if(done.rowCount){
           await query("INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,after_state,success) VALUES(NULL,'incident.monitoring_complete','incident',$1,$2::jsonb,true)",[incident.id,JSON.stringify({monitoringHours:24})]);
