@@ -37,7 +37,7 @@ jobs:
       DATABASE_SSL: "false"
       ADMIN_REVIEW_CHANNEL_ID: "123456789012345678"
       ADMIN_LOG_CHANNEL_ID: "123456789012345678"
-      S3_ENDPOINT: http://localhost:9000
+      S3_ENDPOINT: http://localhost:5000
       S3_REGION: us-east-1
       S3_FORCE_PATH_STYLE: "true"
       S3_BUCKET: ohisama-ci-backups
@@ -71,19 +71,19 @@ jobs:
             pg_dump -h 127.0.0.1 -U postgres -d ohisama_restore_source --format=custom --no-owner --no-acl --file=/backup/ohisama-restore-smoke.dump
           '
           node test/backup-restore-smoke.js "${RUNNER_TEMP}/ohisama-restore-smoke.dump" "${RUNNER_TEMP}/ohisama-payload.enc" "${RUNNER_TEMP}/ohisama-encrypted.dump" "${RUNNER_TEMP}/ohisama-decrypted.dump"
-      - name: Start MinIO S3-compatible storage
+      - name: Start Moto S3-compatible storage
         run: |
-          docker run -d --name ohisama-minio -p 9000:9000 -e MINIO_ROOT_USER="$S3_ACCESS_KEY_ID" -e MINIO_ROOT_PASSWORD="$S3_SECRET_ACCESS_KEY" quay.io/minio/minio:latest server /data
-      - name: Wait for MinIO S3-compatible storage
+          docker run -d --name ohisama-moto -p 5000:5000 motoserver/moto:5.2.7
+      - name: Wait for Moto S3-compatible storage
         run: |
           for attempt in $(seq 1 30); do
-            if curl -fsS http://localhost:9000/minio/health/live >/dev/null; then
-              echo "MinIO is ready."
+            if (echo > /dev/tcp/127.0.0.1/5000) >/dev/null 2>&1; then
+              echo "Moto S3-compatible server is ready."
               exit 0
             fi
             sleep 2
           done
-          echo "MinIO did not become ready in time."
+          echo "Moto S3-compatible server did not become ready in time."
           exit 1
           node test/s3-backup-restore-smoke.js "${RUNNER_TEMP}/ohisama-encrypted.dump" "${RUNNER_TEMP}/ohisama-s3-downloaded.enc" "${RUNNER_TEMP}/ohisama-s3-decrypted.dump" "${RUNNER_TEMP}/ohisama-restore-smoke.dump"
           docker run --rm --network host -e PGPASSWORD=postgres -v "${RUNNER_TEMP}:/backup" postgres:16 bash -euc '
