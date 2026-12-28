@@ -38,11 +38,13 @@ test("Discord PING is answered with PONG after signature verification", async ()
 });
 
 test("invalid Discord signature is rejected", async () => {
-  const response = await worker.fetch(new Request("https://worker.example/discord/interactions", {
-    method: "POST",
-    headers: { "content-type": "application/json", "X-Signature-Ed25519": "0".repeat(128), "X-Signature-Timestamp": String(Math.floor(Date.now() / 1000)) },
-    body: JSON.stringify({ type: 1 })
-  }), { DISCORD_PUBLIC_KEY: "0".repeat(64) });
+  const pair = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
+  const publicKey = hex(await crypto.subtle.exportKey("raw", pair.publicKey));
+  const valid = await signedRequest({ type: 1 }, pair);
+  const headers = new Headers(valid.headers);
+  headers.set("X-Signature-Ed25519", "0".repeat(128));
+  const tampered = new Request(valid.url, { method: "POST", headers, body: JSON.stringify({ type: 1 }) });
+  const response = await worker.fetch(tampered, { DISCORD_PUBLIC_KEY: publicKey });
   assert.equal(response.status, 401);
 });
 
