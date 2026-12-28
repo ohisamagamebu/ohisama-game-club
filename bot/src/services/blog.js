@@ -132,10 +132,14 @@ export async function submitPost(input) {
     return { id, title, authorName: input.authorName, imageCount: images.length };
   } catch (error) {
     if (!committed) {
-      await client.query('ROLLBACK').catch(() => {});
-      await Promise.allSettled(images.map(image =>
-        s3.send(new DeleteObjectCommand({ Bucket: config.s3Bucket, Key: image.key }))
-      ));
+      const rollbackConfirmed = await client.query('ROLLBACK').then(() => true).catch(() => false);
+      // If the connection is lost during COMMIT, its outcome is ambiguous.
+      // Prefer a possible orphaned object over deleting an image referenced by a committed row.
+      if (rollbackConfirmed) {
+        await Promise.allSettled(images.map(image =>
+          s3.send(new DeleteObjectCommand({ Bucket: config.s3Bucket, Key: image.key }))
+        ));
+      }
     }
     throw error;
   } finally {
