@@ -394,7 +394,7 @@ async function handleDiscordInteraction(request, env, ctx) {
   }
 
 
-  const recoveryCommands = new Set(["incident-create","incident-update","incident-list","recovery-report","recovery-task-create","recovery-task-assign","recovery-task-list","recovery-task-history","recovery-task-update","recovery-task-complete","recovery-task-test","recovery-task-approve","emergency-stop","emergency-status","recovery-progress","proxy-admin-grant","proxy-admin-list","proxy-admin-revoke","audit-recent"]);
+  const recoveryCommands = new Set(["incident-create","incident-update","incident-list","recovery-report","recovery-task-create","recovery-task-assign","recovery-task-list","recovery-task-history","recovery-task-update","recovery-task-complete","recovery-task-test","recovery-task-approve","emergency-stop","emergency-status","recovery-progress","proxy-admin-grant","proxy-admin-list","proxy-admin-revoke","audit-recent","emergency-resume-request"]);
   if (interaction.type === 2 && recoveryCommands.has(interaction.data?.name)) {
     const user = interaction.member?.user || interaction.user;
     if (!user?.id) return json({type:4,data:{content:"Discordユーザー情報を確認できませんでした。",flags:64}});
@@ -403,7 +403,7 @@ async function handleDiscordInteraction(request, env, ctx) {
     const options=Array.isArray(interaction.data.options)?interaction.data.options:[];
     const value=name=>options.find(option=>option.name===name)?.value;
     const userValue=name=>{const id=value(name);return id?(interaction.data.resolved?.users?.[id]?.id||id):null;};
-    const adminCommands=new Set(["incident-create","incident-update","recovery-report","recovery-task-create","recovery-task-assign","recovery-task-approve","emergency-stop","emergency-status","proxy-admin-grant","proxy-admin-list","proxy-admin-revoke","audit-recent"]);
+    const adminCommands=new Set(["incident-create","incident-update","recovery-report","recovery-task-create","recovery-task-assign","recovery-task-approve","emergency-stop","emergency-status","proxy-admin-grant","proxy-admin-list","proxy-admin-revoke","audit-recent","emergency-resume-request"]);
     if(adminCommands.has(command)&&!isAdministratorInteraction(interaction,env)) return json({type:4,data:{content:"管理者専用機能です。",flags:64}});
     if(command==="recovery-task-approve") return startBlogApprovalOtp(env,interaction,ctx,"admin_recovery_task_approve",{taskId:value("task-id")});
     if(command==="proxy-admin-grant") {
@@ -419,7 +419,12 @@ async function handleDiscordInteraction(request, env, ctx) {
       try {
         const taskPermissionCommands=new Set(["recovery-task-list","recovery-task-history","recovery-task-update","recovery-task-complete","recovery-task-test"]);
         if(taskPermissionCommands.has(command)&&!isAdministratorInteraction(interaction,env)&&!(await hasRecoveryProxyPermissionWorker(env,user.id,"recovery:tasks"))) throw new Error("管理者または復旧タスク管理の代理権限が必要です。");
-        if(command==="emergency-stop"){
+        if(command==="emergency-resume-request"){
+          if(value("safety-confirmed")!==true) throw new Error("安全確認が完了していないため、解除申請は作成できません。");
+          const result=await createEmergencyReleaseRequestWorker(env,user.id,value("reason"));
+          await sendEmergencyReleaseCard(env,result.request);
+          content=result.created?"解除申請を送信しました。別の管理者による本人確認と承認を待っています。申請期限は24時間です。":"有効な解除申請がすでにあるため、承認カードを再掲しました。別の管理者による確認を待っています.";
+        } else if(command==="emergency-stop"){
           const result=await activateEmergencyStopWorker(env,user.id,value("reason"));
           content=result.changed?"🚨 緊急停止を有効にしました。書き込み操作は停止し、公開サイトの閲覧APIは継続します。\n障害ID: "+result.state.incidentId:"すでに緊急停止中です。/emergency-status で状態を確認してください。";
         } else if(command==="emergency-status"){
@@ -548,6 +553,13 @@ async function handleDiscordInteraction(request, env, ctx) {
 
   if (interaction.type === 3 && typeof interaction.data?.custom_id === "string") {
     const customId = interaction.data.custom_id;
+    if (customId.startsWith("emergency:release:")) {
+      if (!isAdministratorInteraction(interaction, env)) return json({ type: 4, data: { content: "管理者専用機能です。", flags: 64 } });
+      const parts=customId.split(":");
+      const decision=parts[2], requestId=parts[3];
+      if (!["approve","reject"].includes(decision) || !requestId) return json({ type: 4, data: { content: "解除申請ボタンが不正です。", flags: 64 } });
+      return startBlogApprovalOtp(env,interaction,ctx,"admin_emergency_release_"+decision,{requestId,decision,channelId:interaction.channel_id,messageId:interaction.message?.id});
+    }
     if (customId.startsWith("blog:approve:")) {
       if (!isAdministratorInteraction(interaction, env)) {
         return json({ type: 4, data: { content: "管理者専用機能です。", flags: 64 } });
@@ -669,6 +681,10 @@ async function handleDiscordInteraction(request, env, ctx) {
             } else if (verification.action === "admin_proxy_revoke") {
               const delegation = await revokeRecoveryProxyWorker(env, { ...payload, actorId: userId });
               content = "本人確認が完了し、代理権限を失効させました。対象: <@" + delegation.discord_user_id + ">";
+            } else if (verification.action === "admin_emergency_release_approve" || verification.action === "admin_emergency_release_reject") {
+              const result = await decideEmergencyReleaseWorker(env,payload.requestId,userId,payload.decision);
+              if (["approved","rejected","expired"].includes(result.status)) await editEmergencyReleaseCard(env,payload.channelId,payload.messageId,result.status).catch(()=>{});
+              content = result.status==="approved" ? "本人確認と別管理者承認が完了し、システムを再開しました。24時間の強化監視に移行しました。" : result.status==="rejected" ? "本人確認後、解除申請を却下しました。" : result.status==="expired" ? "解除申請は期限切れです。" : "本人確認が完了しました。承認処理は保留中です。";
             } else {
               content = "この確認コードに対応する操作はWorkers版にまだ移行されていません。";
             }
