@@ -55,6 +55,9 @@ Discordで投稿を受け付け、管理者の承認後に公開するBot/APIで
 
 公式サイト側のAPI接続コードは実装済みです。data/blog-config.json に本番APIのHTTPS URLを設定するまでは、既存の静的ブログデータを表示します。
 
+## 本番導入
+本番ホスト・Secret設定・Discord導入・マイグレーション・初回リリースの順番は [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) を参照してください。現時点で本番接続・Bot招待・本番マイグレーションは未実施です。
+
 ## セットアップ
 1. PostgreSQLとS3互換ストレージを用意します。
 2. `.env.example` を `.env` にコピーし、Discord Developer PortalのBot Token等を設定します。`OTP_PEPPER` と `BACKUP_ENCRYPTION_KEY` はそれぞれ `openssl rand -hex 32` で生成した別々の値に置き換えてください。Tokenや秘密鍵をGitHubへコミットしないでください。
