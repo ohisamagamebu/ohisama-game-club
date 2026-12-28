@@ -65,6 +65,36 @@ async function adminLog(text){
   const ch=await client.channels.fetch(config.logChannelId).catch(()=>null);
   if(ch?.isTextBased()) await ch.send({content:text}).catch(console.error);
 }
+async function runEnhancedMonitoring(){
+  try{
+    const active=await query("SELECT id,summary,monitoring_until FROM incidents WHERE status='monitoring' AND monitoring_until IS NOT NULL ORDER BY monitoring_until ASC LIMIT 20");
+    if(!active.rows.length)return;
+    let databaseHealthy=true;
+    try{await healthCheck();}catch{databaseHealthy=false;}
+    const botHealthy=client.isReady();
+    if(!databaseHealthy){console.error('[post-recovery monitoring] database health check failed');return;}
+    for(const incident of active.rows){
+      if(new Date(incident.monitoring_until).getTime()<=Date.now()){
+        const done=await query("UPDATE incidents SET status='resolved',resolved_at=COALESCE(resolved_at,NOW()),updated_at=NOW() WHERE id=$1 AND status='monitoring' RETURNING id",[incident.id]);
+        if(done.rowCount){
+          await query("INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,after_state,success) VALUES(NULL,'incident.monitoring_complete','incident',$1,$2::jsonb,true)",[incident.id,JSON.stringify({monitoringHours:24})]);
+          await adminLog('✅ POST-RECOVERY MONITORING COMPLETED: '+incident.summary+' / '+incident.id);
+        }
+        continue;
+      }
+      if(!botHealthy){
+        const alert=await query(
+          "UPDATE incidents SET monitoring_last_alert_at=NOW(),monitoring_alert_count=monitoring_alert_count+1,updated_at=NOW() WHERE id=$1 AND (monitoring_last_alert_at IS NULL OR monitoring_last_alert_at<NOW()-INTERVAL '30 minutes') RETURNING monitoring_alert_count",
+          [incident.id]
+        );
+        if(alert.rowCount){
+          await query("INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,after_state,success) VALUES(NULL,'incident.monitoring_anomaly','incident',$1,$2::jsonb,true)",[incident.id,JSON.stringify({signal:'discord_bot_not_ready',alertCount:alert.rows[0].monitoring_alert_count})]);
+          await adminLog('⚠️ POST-RECOVERY MONITORING ALERT: Bot is not ready. Incident '+incident.id+' / '+incident.summary+'。30分間隔で通知します。');
+        }
+      }
+    }
+  }catch(error){console.error('[post-recovery monitoring]',error);}
+}
 async function activateEmergencyStop(actorId,reason){
   const db=await pool.connect();
   try{
@@ -173,8 +203,15 @@ async function decideEmergencyRelease(requestId,actorId,decision){
       const stop=await db.query("SELECT value FROM system_settings WHERE key='emergency_stop' FOR UPDATE");
       if(stop.rows[0]?.value?.enabled!==true) throw new Error('緊急停止状態が変わっているため解除を中止しました。');
       const previous=stop.rows[0].value;
-      const released={...previous,enabled:false,releasedAt:new Date().toISOString(),releasedBy:actorId};
+      const monitoringUntil=new Date(Date.now()+24*60*60*1000).toISOString();
+      const released={...previous,enabled:false,releasedAt:new Date().toISOString(),releasedBy:actorId,monitoringUntil};
       await db.query("UPDATE system_settings SET value=$1::jsonb,updated_by_discord_id=$2,updated_at=NOW() WHERE key='emergency_stop'",[JSON.stringify(released),actorId]);
+      if(previous.incidentId){
+        await db.query(
+          "UPDATE incidents SET status='monitoring',recovered_at=COALESCE(recovered_at,NOW()),monitoring_until=$2,monitoring_last_alert_at=NULL,monitoring_alert_count=0,updated_at=NOW() WHERE id=$1 AND status IN ('open','monitoring')",
+          [previous.incidentId,monitoringUntil]
+        );
+      }
       await db.query("UPDATE approval_requests SET status='approved',completed_at=NOW() WHERE id=$1",[requestId]);
       await db.query(
         "INSERT INTO audit_logs (actor_discord_id,action,target_type,target_id,before_state,after_state,success) VALUES ($1,'system.emergency_resume','system','emergency_stop',$2::jsonb,$3::jsonb,true)",
@@ -704,6 +741,9 @@ client.on(Events.InteractionCreate,async i=>{
   }
 });
 client.once(Events.ClientReady,c=>{
+  runEnhancedMonitoring();
+  const enhancedMonitoringTimer=setInterval(runEnhancedMonitoring,5*60*1000);
+  enhancedMonitoringTimer.unref();
   console.log('Discord bot ready: '+c.user.tag);
   processApprovalDeadlines().catch(error=>console.error('[approval deadlines]',error));
   const recoveryDeadlineCheck=async()=>{
