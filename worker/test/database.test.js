@@ -165,3 +165,25 @@ test("incident creation and update fail closed on malformed values before databa
     stoppedAt: "2027-01-01T10:00:00"
   }), /タイムゾーン付きISO 8601/);
 });
+
+
+test("emergency stop and recovery progress validate actor and required text before database access", async () => {
+  const { activateEmergencyStopWorker, updateRecoveryProgressWorker } = await import("../src/database.js");
+  await assert.rejects(activateEmergencyStopWorker({}, "bad-id", "stop"), /Discordユーザーを確認できません/);
+  await assert.rejects(activateEmergencyStopWorker({}, "123456789012345678", ""), /停止理由を1〜500文字/);
+  await assert.rejects(updateRecoveryProgressWorker({}, "bad-id", "progress"), /Discordユーザーを確認できません/);
+  await assert.rejects(updateRecoveryProgressWorker({}, "123456789012345678", ""), /復旧進捗を1〜1,000文字/);
+});
+
+test("delegated recovery permissions validate scope, duration and identities before database access", async () => {
+  const { grantRecoveryProxyWorker, revokeRecoveryProxyWorker } = await import("../src/database.js");
+  await assert.rejects(grantRecoveryProxyWorker({}, {
+    userId: "123456789012345678", actorId: "123456789012345679", hours: 24, scope: "invalid"
+  }), /代理権限の範囲が不正/);
+  await assert.rejects(grantRecoveryProxyWorker({}, {
+    userId: "123456789012345678", actorId: "123456789012345679", hours: 721, scope: "progress"
+  }), /有効期間は1〜720時間/);
+  await assert.rejects(revokeRecoveryProxyWorker({}, {
+    delegationId: "invalid", actorId: "123456789012345678"
+  }), /代理権限IDの形式/);
+});
