@@ -815,7 +815,7 @@ export async function completeBlogReviewNotification(env, postId) {
     SET status = 'sent', lease_until = NULL, sent_at = NOW(),
         last_error = NULL, updated_at = NOW()
     WHERE post_id = ${postId}::uuid
-  `.run();
+  `.exec;
 }
 
 export async function retryBlogReviewNotification(env, postId, error) {
@@ -827,7 +827,7 @@ export async function retryBlogReviewNotification(env, postId, error) {
         next_attempt_at = NOW() + INTERVAL '5 minutes',
         last_error = ${safeError}, updated_at = NOW()
     WHERE post_id = ${postId}::uuid AND status <> 'sent'
-  `.run();
+  `.exec;
 }
 
 export async function publishDueScheduledPosts(env, batchSize = 20) {
