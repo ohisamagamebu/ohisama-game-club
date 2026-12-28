@@ -33,7 +33,7 @@
     } catch { return ''; }
   };
   const articleUrl = id => url(`news/detail/?id=${encodeURIComponent(id)}`);
-  const memberUrl = id => url(`member/${id}/`);
+  const memberUrl = id => url(`member/profile/?id=${encodeURIComponent(id)}`);
   const categoryLabel = key => ({event:'大会・イベント',info:'チームからのお知らせ',report:'活動レポート'}[key] || 'お知らせ');
 
   Promise.all([
@@ -41,11 +41,23 @@
     fetch(url('data/members.json')).then(r => r.json()).catch(() => []),
     fetch(url('data/blog.json?v=20261228-2'), { cache: 'no-store' }).then(r => r.json()).catch(() => []),
     fetch(url('data/blog-config.json'), { cache: 'no-store' }).then(r => r.json()).catch(() => ({ apiBaseUrl: '' }))
-  ]).then(async ([news, members, staticBlogs, blogConfig]) => {
+   ]).then(async ([news, staticMembers, staticBlogs, blogConfig]) => {
+    let members = staticMembers;
     let blogs = staticBlogs;
     let blogApiHasMore = false;
     let blogApiLoading = false;
     const blogApiBase = String(blogConfig.apiBaseUrl || '').replace(/\/+$/, '');
+    if(blogApiBase){
+      try{
+        const response=await fetch(blogApiBase+'/api/members',{cache:'no-store'});
+        if(!response.ok)throw new Error('Members API returned '+response.status);
+        const payload=await response.json();
+        if(Array.isArray(payload.items))members=payload.items;
+      }catch(error){
+        console.warn('[members] API unavailable; using static directory.',error);
+        members=staticMembers;
+      }
+    }
     const mapBlogApiPost = post => {
       const published = new Date(post.publishedAt);
       return {
@@ -275,7 +287,7 @@
     if(preview) preview.innerHTML=members.slice(0,4).map(memberCard).join('');
 
     if(page==='member-profile'){
-      const id=document.body.dataset.memberId;
+      const id=document.body.dataset.memberId || new URLSearchParams(location.search).get('id');
       const m=members.find(x=>x.id===id);
       const el=document.getElementById('member-profile');
       if(el && m) {
