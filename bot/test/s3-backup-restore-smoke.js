@@ -89,7 +89,7 @@ try {
   if (referencedKey) await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: referencedKey })).catch(() => {});
   if (cleanupPostId) {
     await pool.query('DELETE FROM blog_images WHERE post_id=$1',[cleanupPostId]).catch(() => {});
-    await pool.query("DELETE FROM audit_logs WHERE target_type='storage' AND target_id='blog-images'").catch(() => {});
+    await pool.query("DELETE FROM audit_logs WHERE actor_discord_id='ci-image-cleanup-admin' AND action='blog.images_cleanup' AND target_id='blog-images'").catch(() => {});
     await pool.query('DELETE FROM blog_posts WHERE id=$1',[cleanupPostId]).catch(() => {});
   }
   if (objectCreated) await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key })).catch(() => {});
