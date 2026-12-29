@@ -1050,6 +1050,12 @@ export async function completeRecoveryTaskWorker(env, input) {
   });
 }
 
+export function assertIndependentRecoveryTester(task, actorId) {
+  if (task?.created_by_discord_id === actorId || task?.completed_by_discord_id === actorId) {
+    throw new Error("タスク作成者・完了報告者本人はテストできません。独立した第三者が実施してください。");
+  }
+}
+
 export async function testRecoveryTaskWorker(env, input) {
   const taskId=String(input?.taskId||""), actorId=String(input?.actorId||"");
   const passed=input?.passed===true, resultText=String(input?.resultText||"").trim();
@@ -1060,9 +1066,7 @@ export async function testRecoveryTaskWorker(env, input) {
     const found=await tx.sql`SELECT * FROM development_tasks WHERE id=${taskId}::uuid FOR UPDATE`.collect();
     const task=found[0];
     if(!task||task.status!=="awaiting_test") throw new Error("第三者テスト待ちのタスクが見つかりません。");
-    if(task.created_by_discord_id===actorId || task.completed_by_discord_id===actorId) {
-      throw new Error("タスク作成者・完了報告者本人はテストできません。独立した第三者が実施してください。");
-    }
+    assertIndependentRecoveryTester(task, actorId);
     const status=passed?"verified":"in_progress";
     const updated=await tx.sql`
       UPDATE development_tasks SET status=${status},tested_by_discord_id=${actorId},
