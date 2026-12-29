@@ -1090,8 +1090,9 @@ export async function testRecoveryTaskWorker(env, input) {
 }
 
 export function assertIndependentRecoveryApprover(task, actorId) {
-  if ([task?.created_by_discord_id, task?.completed_by_discord_id, task?.tested_by_discord_id].includes(actorId)) {
-    throw new Error("作成者・作業完了者・テスト担当者は最終承認できません。別の管理者が承認してください。");
+  const assignees = Array.isArray(task?.assignees) ? task.assignees : [];
+  if ([task?.created_by_discord_id, task?.completed_by_discord_id, task?.tested_by_discord_id].includes(actorId) || assignees.includes(actorId)) {
+    throw new Error("作成者・担当者・作業完了者・テスト担当者は最終承認できません。別の管理者が承認してください。");
   }
 }
 
