@@ -14,11 +14,12 @@
 
 ## 最新CI検証記録（2026-12-29）
 リリース候補ではなく、現ブランチの検証済みコード状態を記録する。
-- 検証コミット：`2225358ca48a9f674484409ea3f0a57e8eccce72`
-- Official website CI：成功（PR run #52546514123）
-- Cloudflare Worker CI：成功（push run #52546504805、PR run #52546514131）
-- Discord bot CI：成功（PR run #52546514139）
-- Backup tooling CI：成功（PR run #52546514088）
+- 検証済みコードコミット：`2225358ca48a9f674484409ea3f0a57e8eccce72`（画像ストレージ異常系テスト追加）
+- 最新ブランチ文書コミット：`3c2e9864a60b16564079a6ef11c6358d99e5a451`
+- Official website CI：成功（PR run #52546905408）
+- Cloudflare Worker CI：成功（push run #52546894520、PR run #52546905531）
+- Discord bot CI：成功（PR run #52546905441）
+- Backup tooling CI：成功（PR run #52546905379）
 - 画像追加・差し替え・新規下書き保存で、DBトランザクション結果が不明な場合にDB参照を確認せずアップロード画像を削除しないよう後片付け処理を統一した。
 - Cloudinary削除署名・管理対象外IDの拒否・孤立画像スキャンのページ上限と打ち切り通知を追加テストし、4系統すべてのCI成功を確認した。
 - Workerが参照するDBテーブルと既存17本のSQLマイグレーションを静的照合し、参照先テーブルの定義漏れがないことを確認した。
