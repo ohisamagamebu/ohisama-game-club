@@ -255,7 +255,7 @@ async function handleDiscordInteraction(request, env, ctx) {
       try {
         if (command === "blog-draft-image-add") {
           const result = await addDraftImage(env, input);
-          content = "下書きに写真を追加しました！写真：" + result.imageCount + "枚 / 番号：" + (result.position + 1) + "\\n最大10枚まで追加できます。";
+          content = "下書きに写真を追加しました！写真：" + result.imageCount + "枚 / 番号：" + (result.position + 1) + "\n最大10枚まで追加できます。";
         } else if (command === "blog-draft-image-replace") {
           await replaceDraftImage(env, input);
           content = "下書きの写真番号 " + (Number(input.position) + 1) + " を差し替えました。";
@@ -335,7 +335,7 @@ async function handleDiscordInteraction(request, env, ctx) {
     }
     const options = Array.isArray(interaction.data.options) ? interaction.data.options : [];
     const getString = name => options.find(option => option.name === name)?.value ?? "";
-    const body = ["body1", "body2", "body3"].map(getString).filter(Boolean).join("\\n\\n");
+    const body = ["body1", "body2", "body3"].map(getString).filter(Boolean).join("\n\n");
     const task = (async () => {
       let content;
       try {
@@ -345,8 +345,8 @@ async function handleDiscordInteraction(request, env, ctx) {
           title: getString("title"),
           body
         });
-        content = "下書きを更新しました。写真はそのまま保持されています。\\nタイトル：" +
-          draft.title + "\\n下書きID：" + draft.id;
+        content = "下書きを更新しました。写真はそのまま保持されています。\nタイトル：" +
+          draft.title + "\n下書きID：" + draft.id;
       } catch (error) {
         const message = String(error?.message || "");
         if (/^(タイトル|本文|下書きID|自分の下書き|緊急停止|現在システム)/.test(message)) {
@@ -386,16 +386,16 @@ async function handleDiscordInteraction(request, env, ctx) {
       content_type: file.content_type,
       size: file.size
     }));
-    const body = ["body1", "body2", "body3"].map(getString).filter(Boolean).join("\\n\\n");
+    const body = ["body1", "body2", "body3"].map(getString).filter(Boolean).join("\n\n");
     const title = getString("title");
     const authorName = interaction.member?.nick || user.global_name || user.username || "Discordメンバー";
     const task = (async () => {
       let content;
       try {
         const draft = await saveBlogDraft(env, { actorId: user.id, authorName, title, body, attachments });
-        content = "📝 下書きを保存しました！\\nタイトル：" + draft.title +
-          "\\n写真：" + draft.imageCount + "枚\\n下書きID：" + draft.id +
-          "\\n承認申請するときは /blog-submit-draft を使ってね。";
+        content = "📝 下書きを保存しました！\nタイトル：" + draft.title +
+          "\n写真：" + draft.imageCount + "枚\n下書きID：" + draft.id +
+          "\n承認申請するときは /blog-submit-draft を使ってね。";
       } catch (error) {
         const message = String(error?.message || "");
         if (/^(タイトル|本文|写真|画像URL|Discordの画像URL|緊急停止|現在システム)/.test(message)) {
@@ -544,9 +544,9 @@ async function handleDiscordInteraction(request, env, ctx) {
       try {
         const posts = await listPublicBlogStats(env, limit);
         const lines = posts.map((post, index) =>
-          `${index + 1}. ${post.title} — ${post.author} / ${String(post.viewCount)}回\\nID: ${post.id}`
+          `${index + 1}. ${post.title} — ${post.author} / ${String(post.viewCount)}回\nID: ${post.id}`
         );
-        content = "📊 公開ブログ閲覧数ランキング（上位" + limit + "件）\\n\\n" + (lines.join("\\n\\n") || "公開記事はありません。");
+        content = "📊 公開ブログ閲覧数ランキング（上位" + limit + "件）\n\n" + (lines.join("\n\n") || "公開記事はありません。");
       } catch {
         content = "ブログ閲覧数ランキングを取得できませんでした。データベース設定を確認してください。";
       }
@@ -576,9 +576,9 @@ async function handleDiscordInteraction(request, env, ctx) {
         const drafts = await listMyDrafts(env, userId, 20, 0);
         const lines = drafts.map((draft, index) => {
           const updated = new Date(draft.updatedAt).toLocaleString("ja-JP", { timeZone: "Asia/Tokyo" });
-          return `${index + 1}. ${draft.title}\\nID: ${draft.id} / 写真: ${draft.imageCount}枚 / 更新: ${updated}`;
+          return `${index + 1}. ${draft.title}\nID: ${draft.id} / 写真: ${draft.imageCount}枚 / 更新: ${updated}`;
         });
-        content = "📝 あなたの下書き（最新20件）\\n\\n" + (lines.join("\\n\\n") || "下書きはありません。");
+        content = "📝 あなたの下書き（最新20件）\n\n" + (lines.join("\n\n") || "下書きはありません。");
       } catch {
         content = "下書き一覧を取得できませんでした。データベース設定を確認してください。";
       }
