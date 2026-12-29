@@ -100,3 +100,9 @@ Repository Settings → Secrets and variables → Actions で登録する。値�
 - CI成功はコード検査であり、Cloudflare・Prisma Postgres・Cloudinary・Discordの実接続成功を意味しない。
 - 本番マイグレーション、Workerデプロイ、Discord Interactions Endpoint変更、PRマージ、GitHub Pages公開は未実施。
 - 公開可否は上記証跡を確認してから判断する。
+
+## 11. Scheduled publishing static audit
+- Static review of `publishDueScheduledPosts` confirms it checks the emergency-stop row under `FOR SHARE` in the same transaction as publication. Emergency-stop activation locks that row `FOR UPDATE`, so the two operations serialize: a publish transaction already holding the shared lock must finish before activation commits; once activation commits, later publish transactions fail closed.
+- Due jobs and their blog posts are selected together with `FOR UPDATE ... SKIP LOCKED`; the post status is rechecked by the conditional update, and the post status change, scheduled-job completion, and audit record are committed in one database transaction. This prevents two concurrent Cron invocations from publishing the same scheduled row twice.
+- A failed publication transaction leaves the pending job available for a later Cron retry. The author DM is sent only after the publication transaction commits; DM delivery errors are intentionally swallowed and are not retried, so a missing DM does not roll back or undo a successful publication.
+- This is static SQL/control-flow evidence only. Before release, exercise concurrent Cron invocations, emergency-stop activation racing a due publication, transaction/database failures, and author-DM failure in a configured non-production environment. Unit CI does not establish those live database lock semantics.
