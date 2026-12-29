@@ -35,7 +35,7 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.PRISMA_TEST_DATABASE_URL }}
         run: |
-          npm ci
+          npm install
           npm run migrate
 
       - name: Run Worker read-only Prisma Postgres smoke tests
