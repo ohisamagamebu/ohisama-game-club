@@ -1,6 +1,6 @@
 import "dotenv/config";
 import { commands } from "./commands.js";
-import { buildWorkerCommandPayload } from "./worker-command-payload.js";
+import { buildWorkerCommandPayload, verifyRegisteredWorkerCommands } from "./worker-command-payload.js";
 
 const required = ["DISCORD_TOKEN", "DISCORD_APPLICATION_ID", "DISCORD_GUILD_ID"];
 for (const name of required) {
@@ -22,4 +22,5 @@ if (!response.ok) {
   throw new Error(`Discord command registration failed (${response.status}): ${detail.slice(0, 1000)}`);
 }
 const registered = await response.json();
-console.log(`Registered ${registered.length} Worker-compatible guild commands.`);
+const count = verifyRegisteredWorkerCommands(payload, registered);
+console.log(`Verified all ${count} Worker-compatible guild commands registered successfully.`);
