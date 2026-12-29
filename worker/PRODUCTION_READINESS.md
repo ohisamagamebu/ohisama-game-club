@@ -11,6 +11,19 @@
 - [ ] Secret、実ユーザー情報、意図しない本番識別子が差分に含まれていないことを確認する。
 - [ ] リリース担当者とロールバック責任者を決める。
 
+
+## 最新CI検証記録（2026-12-29）
+リリース候補ではなく、現ブランチの検証済みコード状態を記録する。
+- 検証コミット：`472661b5b7d8d3207ef53262856b866069bdcdfe`
+- Official website CI：成功（run #334 / 52541009733）
+- Cloudflare Worker CI：成功（run #394 / 52541009402）
+- Discord bot CI：成功（run #817 / 52541009380）
+- Backup tooling CI：成功（run #126 / 52541009480）
+- Discord Workerコマンド登録テストは、実際の `commands.js` 定義から42コマンドを読み込み、Worker用37コマンドへの絞り込みと登録応答の照合を検証する。
+- Bot CIではPostgreSQL 16の暗号化バックアップ・隔離復元、およびMoto S3互換ストレージを使った暗号化バックアップ取得・復元まで成功。
+- これはCI上の使い捨て環境での証跡であり、実Prisma Postgres・Discord Guild・Cloudinaryへの接続や本番公開を証明しない。上記の未完了チェックは引き続き必須。
+
+
 ## 2. GitHub Actions Secrets
 Repository Settings → Secrets and variables → Actions で登録する。値をチャット、Issue、PR、ログへ貼り付けない。
 - [ ] `PRISMA_DATABASE_URL`：日次暗号化バックアップ用のPrisma Postgres接続URL。
