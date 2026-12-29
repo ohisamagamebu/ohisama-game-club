@@ -455,7 +455,11 @@ async function handleDiscordInteraction(request, env, ctx) {
       let content;
       try {
         const taskPermissionCommands=new Set(["recovery-task-list","recovery-task-history","recovery-task-update","recovery-task-complete","recovery-task-test"]);
-        if(taskPermissionCommands.has(command)&&!isAdministratorInteraction(interaction,env)&&!(await hasRecoveryProxyPermissionWorker(env,user.id,"recovery:tasks"))) throw new Error("管理者または復旧タスク管理の代理権限が必要です。");
+        const isAdmin=isAdministratorInteraction(interaction,env);
+        const hasTaskProxy=taskPermissionCommands.has(command)&&!isAdmin
+          ? await hasRecoveryProxyPermissionWorker(env,user.id,"recovery:tasks")
+          : false;
+        if(taskPermissionCommands.has(command)&&!isAdmin&&!hasTaskProxy) throw new Error("管理者または復旧タスク管理の代理権限が必要です。");
 
 
         if(command==="panel"){
@@ -501,10 +505,10 @@ async function handleDiscordInteraction(request, env, ctx) {
           const row=await assignRecoveryTaskWorker(env,{taskId:value("task-id"),actorId:user.id,assigneeId:userValue("assignee")});
           content="担当者を更新しました。\n"+row.title+"\n担当: "+(row.assignees||[]).map(id=>"<@"+id+">").join(", ");
         } else if(command==="recovery-task-list"){
-          const rows=await listRecoveryTasksWorker(env,value("limit")??10);
+          const rows=await listRecoveryTasksWorker(env,value("limit")??10,isAdmin?null:user.id);
           content="🧰 復旧タスク一覧\n\n"+(rows.map((row,i)=>(i+1)+". "+row.title+" ["+row.status+"]\nID: "+row.id+" / "+row.severity+"\n期限: "+(row.due_at?new Date(row.due_at).toLocaleString("ja-JP",{timeZone:"Asia/Tokyo"}):"未設定")+"\n担当: "+((row.assignees||[]).map(id=>"<@"+id+">").join(", ")||"未割当")).join("\n\n")||"復旧タスクはありません。");
         } else if(command==="recovery-task-history"){
-          const result=await listRecoveryTaskHistoryWorker(env,value("task-id"),value("limit")??20);
+          const result=await listRecoveryTaskHistoryWorker(env,value("task-id"),value("limit")??20,isAdmin?null:user.id);
           content="📜 担当変更履歴: "+result.task.title+"\n\n"+(result.history.map(row=>new Date(row.created_at).toLocaleString("ja-JP",{timeZone:"Asia/Tokyo"})+" / "+row.event_type+"\n前: "+((row.previous_assignees||[]).map(id=>"<@"+id+">").join(", ")||"なし")+"\n後: "+((row.new_assignees||[]).map(id=>"<@"+id+">").join(", ")||"なし")+"\n操作: "+(row.actor_discord_id?"<@"+row.actor_discord_id+">":"システム")).join("\n\n")||"履歴はありません。");
         } else if(command==="recovery-task-update"){
           const row=await updateRecoveryTaskWorker(env,{taskId:value("task-id"),actorId:user.id,status:value("status"),progress:value("progress")});
