@@ -78,7 +78,7 @@
     "id": "blog-start",
     "date": "2026-12-13",
     "category": "活動レポート",
-    "categoryKey": "info",
+    "categoryKey": "report",
     "title": "公式ブログをスタートしました！",
     "summary": "メンバーの日常やゲーム部の活動の様子をブログで発信していきます。",
     "body": [
@@ -93,7 +93,7 @@
     "id": "welcome",
     "date": "2026-12-10",
     "category": "お知らせ",
-    "categoryKey": "report",
+    "categoryKey": "info",
     "title": "おひさまゲーム部へようこそ！",
     "summary": "これから一緒に楽しい思い出を増やしていきましょう！",
     "body": [
