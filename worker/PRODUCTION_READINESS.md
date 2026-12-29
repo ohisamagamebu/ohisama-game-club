@@ -14,11 +14,11 @@
 
 ## 最新CI検証記録（2026-12-29）
 リリース候補ではなく、現ブランチの検証済みコード状態を記録する。
-- 検証コミット：`71d38b72d38bcfd841fa1ba0068164bc8fa26c77`
-- Official website CI：成功（run #52543253689）
-- Cloudflare Worker CI：成功（run #52543253601）
-- Discord bot CI：成功（run #52543253688）
-- Backup tooling CI：成功（run #52543253585）
+- 検証コミット：`259a2e419f9b2de33233b67ff8bcd4004bbc9781`
+- Official website CI：成功（run #52543998154）
+- Cloudflare Worker CI：成功（run #52543997812）
+- Discord bot CI：成功（run #52543997751）
+- Backup tooling CI：成功（run #52543997784）
 - Discord Workerコマンド登録テストは、実際の `commands.js` 定義から42コマンドを読み込み、Worker用37コマンドへの絞り込みと登録応答の照合を検証する。
 - Worker署名テストには、一般メンバーによる `/recovery-task-assign` が管理者専用として拒否される回帰テストを追加し、Worker CI成功を確認した。
 - Bot CIでは構文・全テスト・本番Dockerイメージビルド・DBマイグレーション・冪等性/チェックサム検証・PostgreSQL 16の暗号化バックアップと隔離復元・Moto S3互換ストレージを使った暗号化バックアップ取得と隔離復元まで成功。
