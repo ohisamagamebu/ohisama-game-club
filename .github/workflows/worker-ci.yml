@@ -5,10 +5,12 @@ on:
     paths:
       - "worker/**"
       - ".github/workflows/worker-ci.yml"
+      - ".github/workflows/prisma-postgres-smoke.yml"
   pull_request:
     paths:
       - "worker/**"
       - ".github/workflows/worker-ci.yml"
+      - ".github/workflows/prisma-postgres-smoke.yml"
 permissions:
   contents: read
 jobs:
