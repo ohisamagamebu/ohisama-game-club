@@ -1,0 +1,31 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { buildWorkerCommandPayload } from "../src/worker-command-payload.js";
+
+const legacyNames = [
+  "emergency-stop", "emergency-status", "recovery-progress", "incident-create",
+  "incident-update", "incident-list", "recovery-report", "recovery-task-create",
+  "recovery-task-assign", "recovery-task-list", "recovery-task-history",
+  "recovery-task-update", "recovery-task-complete", "recovery-task-test",
+  "recovery-task-approve", "emergency-resume-request", "audit-recent",
+  "proxy-admin-grant", "proxy-admin-list", "proxy-admin-revoke",
+  "backup-run", "backup-list", "backup-verify", "backup-restore-preview",
+  "panel", "member-list", "member-create", "member-edit", "member-status",
+  "blog-image-cleanup", "blog-stats", "blog-unpublish", "blog-republish",
+  "blog-edit", "blog-draft", "blog-draft-edit", "blog-draft-image-add",
+  "blog-draft-image-replace", "blog-draft-image-remove", "blog-my-drafts",
+  "blog-submit-draft", "blog-submit"
+];
+
+test("Worker registrar filters exactly the five legacy-only commands", () => {
+  const payload = buildWorkerCommandPayload(legacyNames.map(name => ({ name })));
+  assert.equal(payload.length, 37);
+  assert.deepEqual(payload.map(command => command.name), legacyNames.filter(name =>
+    !["blog-submit", "backup-run", "backup-list", "backup-verify", "backup-restore-preview"].includes(name)
+  ));
+});
+
+test("Worker registrar refuses unexpected command registry changes", () => {
+  assert.throws(() => buildWorkerCommandPayload(legacyNames.slice(0, -1)), /Expected 37/);
+  assert.throws(() => buildWorkerCommandPayload(null), /array/);
+});
