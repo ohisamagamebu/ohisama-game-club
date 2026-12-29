@@ -80,7 +80,9 @@ test("health endpoint reports missing secrets without exposing values", async ()
   assert.equal(response.status, 503);
   const body = await response.json();
   assert.equal(body.status, "needs_configuration");
-  assert.equal(body.database, false);
+  assert.equal(body.configuration.database, false);
+  assert.equal(body.configuration.discordPublicKey, false);
+  assert.equal(body.configuration.otpPepper, false);
   assert.equal(JSON.stringify(body).includes("DATABASE_URL"), false);
 });
 
