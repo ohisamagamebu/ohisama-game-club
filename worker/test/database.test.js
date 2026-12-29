@@ -169,12 +169,13 @@ test("recovery task final approval requires an independent administrator", async
   const task = {
     created_by_discord_id: "123456789012345678",
     completed_by_discord_id: "123456789012345679",
-    tested_by_discord_id: "123456789012345680"
+    tested_by_discord_id: "123456789012345680",
+    assignees: ["123456789012345682"]
   };
-  for (const actorId of Object.values(task)) {
+  for (const actorId of [...Object.values(task).filter(value => typeof value === "string"), ...task.assignees]) {
     assert.throws(
       () => assertIndependentRecoveryApprover(task, actorId),
-      /作成者・作業完了者・テスト担当者は最終承認できません/
+      /作成者・担当者・作業完了者・テスト担当者は最終承認できません/
     );
   }
   assert.doesNotThrow(() => assertIndependentRecoveryApprover(task, "123456789012345681"));
