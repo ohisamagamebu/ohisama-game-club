@@ -161,7 +161,7 @@
     const latestBlog=document.getElementById('blog-latest');
     const memberList=document.getElementById('blog-member-list');
     const memberFilter=document.getElementById('blog-member-filter');
-    const normalizeName = value => String(value || '').replace(/\\s/g,'').replace(/0+(\\d+)/g,'$1');
+    const normalizeName = value => String(value || '').replace(/\s/g,'').replace(/0+(\d+)/g,'$1');
     const matchesMember = (blog, member) => blog.authorId===member.id || normalizeName(blog.author)===normalizeName(member.name);
     const blogImage = b => imageUrl(b.image) ? `<img src="${esc(imageUrl(b.image))}" alt="${esc(b.title)}">` : `<span>${esc(b.visual || '☀️')}</span>`;
     const blogArchiveCard = b => `<a class="blog-archive-card" href="${blogUrl(b.id)}"><div class="blog-archive-photo">${blogImage(b)}<span class="blog-archive-avatar">${esc(b.authorIcon || '☀️')}</span></div><div class="blog-archive-copy"><span class="blog-archive-author">${esc(b.author || 'おひさまゲーム部')}</span><h3>${esc(b.title)}</h3><time>${dateFmt(b.date)}${b.time ? ' '+esc(b.time) : ''}</time></div></a>`;
