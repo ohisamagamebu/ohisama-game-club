@@ -805,6 +805,19 @@ function corsHeaders(request, env) {
   return headers;
 }
 
+export function getWorkerConfigurationStatus(env = {}) {
+  return {
+    discordPublicKey: Boolean(env.DISCORD_PUBLIC_KEY),
+    discordBotToken: Boolean(env.DISCORD_BOT_TOKEN),
+    adminReviewChannel: Boolean(env.ADMIN_REVIEW_CHANNEL_ID),
+    database: Boolean(env.DATABASE_URL),
+    otpPepper: typeof env.OTP_PEPPER === "string" && env.OTP_PEPPER.length >= 32,
+    cloudinaryCloudName: Boolean(env.CLOUDINARY_CLOUD_NAME),
+    cloudinaryApiKey: Boolean(env.CLOUDINARY_API_KEY),
+    cloudinaryApiSecret: Boolean(env.CLOUDINARY_API_SECRET)
+  };
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -815,19 +828,19 @@ export default {
     }
 
     if (url.pathname === "/health" && request.method === "GET") {
-      const configured = Boolean(env.DISCORD_PUBLIC_KEY && env.DATABASE_URL);
+      const configuration = getWorkerConfigurationStatus(env);
+      const configured = Object.values(configuration).every(Boolean);
       if (!configured) {
         return json({
           status: "needs_configuration",
-          discordEndpoint: Boolean(env.DISCORD_PUBLIC_KEY),
-          database: Boolean(env.DATABASE_URL)
+          configuration
         }, 503, { "cache-control": "no-store" });
       }
       try {
         await checkDatabase(env);
-        return json({ status: "ok", discordEndpoint: true, database: "connected" }, 200, { "cache-control": "no-store" });
+        return json({ status: "ok", configuration, databaseConnection: "connected" }, 200, { "cache-control": "no-store" });
       } catch {
-        return json({ status: "degraded", discordEndpoint: true, database: "disconnected" }, 503, { "cache-control": "no-store" });
+        return json({ status: "degraded", configuration, databaseConnection: "disconnected" }, 503, { "cache-control": "no-store" });
       }
     }
 
