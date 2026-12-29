@@ -91,10 +91,12 @@ test("incident-list rejects members without administrator permissions", async ()
   const publicKey = hex(await crypto.subtle.exportKey("raw", pair.publicKey));
   const request = await signedRequest({
     type: 2,
+    application_id: "123456789012345678",
+    token: "incident-list-token",
     data: { name: "incident-list" },
     member: { user: { id: "123456789012345678" }, roles: [], permissions: "0" }
   }, pair);
-  const response = await worker.fetch(request, { DISCORD_PUBLIC_KEY: publicKey });
+  const response = await worker.fetch(request, { DISCORD_PUBLIC_KEY: publicKey }, { waitUntil() {} });
   assert.equal(response.status, 200);
   const body = await response.json();
   assert.equal(body.type, 4);
