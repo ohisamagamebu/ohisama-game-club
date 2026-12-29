@@ -39,6 +39,15 @@ routes can return real records. The review outbox provides at-least-once
 delivery: a crash after Discord accepts a message but before the database
 records success can result in a duplicate review message after the lease expires.
 
+## Legacy command parity and cutover gate
+
+The Cloudflare Worker currently implements the new draft workflow (`/blog-draft`, image add/replace/remove, and `/blog-submit-draft`). It does **not** yet provide direct equivalents for these legacy Gateway commands:
+- `/blog-submit`: use the draft workflow instead; the old single-command submission flow is not available.
+- `/panel`: the legacy interactive management panel is not available.
+- `/backup-run`, `/backup-list`, `/backup-verify`, `/backup-restore-preview`: backup creation, artifact verification, and restore procedures are handled by repository GitHub Actions and the documented recovery runbook, not by Discord Worker commands.
+
+Do not switch the production Discord Interactions Endpoint or retire the Gateway bot until the owner explicitly accepts these workflow changes or equivalent Worker functionality is implemented and tested. CI success alone does not establish command-level feature parity.
+
 ## Backup and recovery
 
 The no-card backup implementation is in the repository-level GitHub Actions
