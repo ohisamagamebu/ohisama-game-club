@@ -1,8 +1,8 @@
 # Cloudflare Worker migration
 
-This directory is the isolated migration target. The existing Gateway-based
-Discord bot under bot/ remains intact until feature parity and integration
-tests pass.
+This directory is the current migration target for the HTTP Interactions architecture. The existing Gateway-based Discord bot under bot/ remains intact as the legacy implementation until the migration is explicitly approved and deployed.
+
+Use [PRODUCTION_READINESS.md](PRODUCTION_READINESS.md) for the release checklist. The container/S3 instructions under bot/docs describe the legacy Gateway architecture and do not apply to this Worker deployment.
 
 ## Implemented in this branch
 
