@@ -453,3 +453,52 @@ test("scheduled handler queues a background publishing pass", async () => {
   assert.equal(tasks.length, 1);
   await Promise.all(tasks);
 });
+
+
+test("configured blog admin role can use the admin panel slash command", async () => {
+  const pair = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
+  const publicKey = hex(await crypto.subtle.exportKey("raw", pair.publicKey));
+  const request = await signedRequest({
+    type: 2,
+    application_id: "123456789012345678",
+    token: "role-panel-command-token",
+    data: { name: "panel" },
+    member: {
+      user: { id: "123456789012345678" },
+      roles: ["987654321098765432"],
+      permissions: "0"
+    }
+  }, pair);
+  const tasks = [];
+  const response = await worker.fetch(request, {
+    DISCORD_PUBLIC_KEY: publicKey,
+    BLOG_ADMIN_ROLE_IDS: "987654321098765432"
+  }, { waitUntil(promise) { tasks.push(promise); } });
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).type, 5);
+  await Promise.all(tasks);
+});
+
+test("configured server admin role can use admin panel buttons", async () => {
+  const pair = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
+  const publicKey = hex(await crypto.subtle.exportKey("raw", pair.publicKey));
+  const request = await signedRequest({
+    type: 3,
+    application_id: "123456789012345678",
+    token: "role-panel-button-token",
+    data: { component_type: 2, custom_id: "panel:refresh" },
+    member: {
+      user: { id: "123456789012345678" },
+      roles: ["987654321098765432"],
+      permissions: "0"
+    }
+  }, pair);
+  const tasks = [];
+  const response = await worker.fetch(request, {
+    DISCORD_PUBLIC_KEY: publicKey,
+    SERVER_ADMIN_ROLE_IDS: "987654321098765432"
+  }, { waitUntil(promise) { tasks.push(promise); } });
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).type, 6);
+  await Promise.all(tasks);
+});
