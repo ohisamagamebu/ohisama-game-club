@@ -88,3 +88,53 @@ test("Cloudinary orphan scan uses authenticated prefix pagination and preserves 
   assert.equal(result.truncated, false);
   assert.equal(result.minimumAgeDays, 7);
 });
+
+
+test("Cloudinary image adapter enforces the image limit while streaming without Content-Length", async () => {
+  let uploadRequested = false;
+  const oversized = new Uint8Array(8 * 1024 * 1024 + 1);
+  oversized.set([137, 80, 78, 71, 13, 10, 26, 10]);
+  const env = {
+    ...cloudinaryEnv,
+    IMAGE_FETCH: async url => {
+      if (String(url).startsWith("https://cdn.discordapp.com/")) return new Response(oversized, { status: 200 });
+      uploadRequested = true;
+      return Response.json({});
+    }
+  };
+  await assert.rejects(
+    uploadDiscordImage(env, {
+      url: "https://cdn.discordapp.com/attachments/123/456/large.png",
+      content_type: "image/png",
+      size: 8 * 1024 * 1024
+    }, "00000000-0000-4000-8000-000000000001", 0),
+    /8MB以内/
+  );
+  assert.equal(uploadRequested, false);
+});
+
+test("Cloudinary image adapter rejects a mismatched declared Content-Length", async () => {
+  let uploadRequested = false;
+  const env = {
+    ...cloudinaryEnv,
+    IMAGE_FETCH: async url => {
+      if (String(url).startsWith("https://cdn.discordapp.com/")) {
+        return new Response(new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), {
+          status: 200,
+          headers: { "content-length": "7" }
+        });
+      }
+      uploadRequested = true;
+      return Response.json({});
+    }
+  };
+  await assert.rejects(
+    uploadDiscordImage(env, {
+      url: "https://cdn.discordapp.com/attachments/123/456/image.png",
+      content_type: "image/png",
+      size: 8
+    }, "00000000-0000-4000-8000-000000000001", 0),
+    /画像サイズが不正/
+  );
+  assert.equal(uploadRequested, false);
+});
