@@ -86,6 +86,40 @@ test("health endpoint reports missing secrets without exposing values", async ()
   assert.equal(JSON.stringify(body).includes("DATABASE_URL"), false);
 });
 
+test("admin panel slash command rejects users without administrator permissions", async () => {
+  const pair = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
+  const publicKey = hex(await crypto.subtle.exportKey("raw", pair.publicKey));
+  const request = await signedRequest({
+    type: 2,
+    application_id: "123456789012345678",
+    token: "panel-command-token",
+    data: { name: "panel" },
+    member: { user: { id: "123456789012345678" }, roles: [], permissions: "0" }
+  }, pair);
+  const response = await worker.fetch(request, { DISCORD_PUBLIC_KEY: publicKey }, { waitUntil() {} });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.type, 4);
+  assert.match(body.data.content, /管理者専用機能/);
+});
+
+test("admin panel buttons reject users without administrator permissions", async () => {
+  const pair = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
+  const publicKey = hex(await crypto.subtle.exportKey("raw", pair.publicKey));
+  const request = await signedRequest({
+    type: 3,
+    application_id: "123456789012345678",
+    token: "panel-button-token",
+    data: { component_type: 2, custom_id: "panel:refresh" },
+    member: { user: { id: "123456789012345678" }, roles: [], permissions: "0" }
+  }, pair);
+  const response = await worker.fetch(request, { DISCORD_PUBLIC_KEY: publicKey }, { waitUntil() {} });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.type, 4);
+  assert.match(body.data.content, /管理者専用機能/);
+});
+
 test("unknown paths return JSON 404", async () => {
   const response = await worker.fetch(new Request("https://worker.example/not-found"), {});
   assert.equal(response.status, 404);
