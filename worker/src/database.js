@@ -1923,6 +1923,17 @@ export async function listBlogImageReferencesWorker(env) {
   return rows.map(row=>row.object_key).filter(value=>typeof value==="string");
 }
 
+export async function isBlogImageReferencedWorker(env, publicId) {
+  if (typeof publicId !== "string" || !publicId.startsWith("ohisama-blog/")) {
+    throw new Error("INVALID_BLOG_IMAGE_ID");
+  }
+  const db=database(env);
+  const rows=await db.sql`SELECT EXISTS(
+    SELECT 1 FROM blog_images WHERE object_key = ${publicId}
+  ) AS referenced`.collect();
+  return rows[0]?.referenced===true;
+}
+
 export async function recordBlogImageCleanupWorker(env, input) {
   const actorId=String(input?.actorId||"");
   assertDiscordId(actorId,"操作担当者");
