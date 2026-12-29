@@ -65,7 +65,9 @@ Repository Settings → Secrets and variables → Actions で登録する。値�
 
 ## 9. Legacy Gateway command parity gate
 - [ ] The owner has reviewed the missing legacy commands documented in [worker/README.md](README.md#legacy-command-parity-and-cutover-gate): `/panel`, `/backup-run`, `/backup-list`, `/backup-verify`, and `/backup-restore-preview`.
+- [ ] **`/panel` parity is resolved before cutover.** The legacy panel shows pending/published blog counts and emergency-stop state, and provides refresh, a pending-blog list paginated at 10 posts per page, and a health view. The Worker replacement must enforce administrator permissions on the command and every component interaction, use database-backed counts and emergency state, show Worker/Discord/DB health without claiming Gateway connectivity or process uptime, and write an audit event when opened. Tests must cover unauthorized command/button access, empty and multi-page pending lists, stale/out-of-range page requests, DB health failure, and refresh behavior. A documented gap is not equivalent to feature parity.
 - [ ] The owner has explicitly accepted replacing `/blog-submit` with the multi-step draft workflow, or equivalent functionality has been implemented and tested.
+- [ ] Backup commands may be accepted as a workflow change only after the owner reviews the GitHub Actions backup and recovery runbook replacement and the live backup/isolated-restore evidence is complete.
 - [ ] No production Interactions Endpoint cutover or retirement of the Gateway bot occurs before this gate is satisfied.
 
 ## 未完了事項と保証範囲
