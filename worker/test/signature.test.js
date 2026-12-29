@@ -86,6 +86,21 @@ test("health endpoint reports missing secrets without exposing values", async ()
   assert.equal(JSON.stringify(body).includes("DATABASE_URL"), false);
 });
 
+test("incident-list rejects members without administrator permissions", async () => {
+  const pair = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
+  const publicKey = hex(await crypto.subtle.exportKey("raw", pair.publicKey));
+  const request = await signedRequest({
+    type: 2,
+    data: { name: "incident-list" },
+    member: { user: { id: "123456789012345678" }, roles: [], permissions: "0" }
+  }, pair);
+  const response = await worker.fetch(request, { DISCORD_PUBLIC_KEY: publicKey });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.type, 4);
+  assert.match(body.data.content, /管理者専用機能/);
+});
+
 test("admin panel slash command rejects users without administrator permissions", async () => {
   const pair = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
   const publicKey = hex(await crypto.subtle.exportKey("raw", pair.publicKey));
