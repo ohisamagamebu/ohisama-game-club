@@ -24,6 +24,7 @@ const checks = [
   ['sponsor links use HTTPS URL validation', js.includes('externalHttpsUrl(p.url)')]
   ,['member blog author normalization strips whitespace', js.includes("replace(/\\s/g")]
   ,['member blog author normalization removes numeric zero padding', js.includes("replace(/0+(\\d+)/g")]
+  ,['invalid news article IDs do not fall back to the first article', js.includes('const n = id ? news.find(x=>x.id===id) : null;')]
 ];
 
 for (const [name, passed] of checks) {
