@@ -26,7 +26,7 @@ test("Worker registrar filters exactly the five legacy-only commands", () => {
 });
 
 test("Worker registrar refuses unexpected command registry changes", () => {
-  assert.throws(() => buildWorkerCommandPayload(legacyNames.slice(0, -1)), /Expected 37/);
+  assert.throws(() => buildWorkerCommandPayload(legacyNames.slice(1).map(name => ({ name }))), /Expected 37/);
   assert.throws(() => buildWorkerCommandPayload(null), /array/);
 });
 
