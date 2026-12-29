@@ -234,6 +234,6 @@ Repository Settings → Secrets and variables → Actions で登録する。値�
   - Backup tooling CI：Run ID `52563195896`、Job `backup-tooling`。
   - Discord bot CI：Run ID `52563195971`、Job `syntax-and-migrations`。
   - Cloudflare Worker CI：Run ID `52563195883`、Job `worker-check`。
-- 同じコミットのpushイベントではCloudflare Worker CIも成功（Run ID `52563195883` と同一Pull Request runの重複ではなく、pushイベントの結果は別途確認済み）。この項の4系統の証跡はPull Requestイベントの各Run IDを基準とする。
+- 同じコミットのpushイベントではCloudflare Worker CIも成功（Run ID `52563185725`、Job `worker-check`）。Pull Requestイベントの4系統とは別の実行として確認した。
 - これはGitHub Actions上のコード・テスト検証の証跡であり、Prisma Postgres実接続、Discord Guild実機操作、Cloudinary実接続、バックアップWorkflowの本番schedule実行・Artifact復元を証明しない。
 - PR #2は引き続きDraft・未マージ。本番移行や公開の承認を意味しない。
