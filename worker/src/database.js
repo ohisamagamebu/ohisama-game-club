@@ -1962,16 +1962,22 @@ export async function executeBlogImageCleanupWorker(env, actorId) {
   const references=await listBlogImageReferencesWorker(env);
   const scan=await listOrphanedCloudinaryImages(env,references,7);
   const batch=scan.candidates.slice(0,50);
-  let deleted=0,failed=0;
+  let deleted=0,failed=0,skippedReferenced=0;
   for(const asset of batch){
     try {
+      // Recheck immediately before deletion to reduce the scan/delete race.
+      if(await isBlogImageReferencedWorker(env,asset.publicId)){
+        skippedReferenced+=1;
+        continue;
+      }
       if(await deleteCloudinaryImage(env,asset.publicId)) deleted+=1;
       else failed+=1;
     } catch { failed+=1; }
   }
   const result={
     scanned:scan.scanned,candidates:scan.candidates.length,
-    deleted,failed,truncated:scan.truncated||scan.candidates.length>batch.length,
+    deleted,failed,skippedReferenced,
+    truncated:scan.truncated||scan.candidates.length>batch.length,
     remaining:Math.max(0,scan.candidates.length-batch.length)
   };
   await recordBlogImageCleanupWorker(env,{actorId,...result});
