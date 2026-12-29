@@ -36,6 +36,7 @@ Repository Settings → Secrets and variables → Actions で登録する。値�
 ## 5. Discord Application
 - [ ] Discord Developer PortalでApplication/Bot、Public Key、Bot Tokenを確認する。
 - [ ] BotをGuildへ招待し、必要なチャンネル権限・管理者ロール・承認チャンネルを確認する。
+- [ ] Worker検証用Guildでは `bot/` ディレクトリから `npm run register:worker` を実行し、37個のWorker対応コマンドだけを登録する。旧 `npm run register` は `/blog-submit` とバックアップ4コマンドも登録するためWorker切替には使用しない。
 - [ ] Workerを検証環境へデプロイし、署名検証・PING/PONG・疎通を確認するまでInteractions Endpointを変更しない。
 - [ ] 本番Endpoint切替はGuild/Application管理者の明示承認後に行う。
 - [ ] テストGuildで投稿者本人の承認禁止、管理者限定操作、OTP、緊急停止、復旧承認を確認する。
