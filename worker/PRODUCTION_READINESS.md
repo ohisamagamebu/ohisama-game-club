@@ -28,13 +28,19 @@
 - これはCI上の使い捨て環境での証跡であり、実Prisma Postgres・Discord Guild・Cloudinaryへの接続や本番公開を証明しない。上記の未完了チェックは引き続き必須。
 
 
-## 2. GitHub Actions Secrets
+## 2. 公開コンテンツの最終確認
+- [ ] `data/members.json` のメンバー名・プロフィール・SNSリンクが実際の掲載内容と一致し、本人の掲載同意があることを確認する。現在のデータには仮プロフィールが含まれるため、そのまま本番公開しない。
+- [ ] `data/news.json` のお知らせ・イベント・活動レポートが実際の告知内容と一致し、開催予定や実施済みの誤認を招かないことを確認する。現在の内容にはサンプル告知が含まれる。
+- [ ] スポンサー名・ロゴ・リンク、CONTACTの連絡先、SNSリンク、利用規約/プライバシー表記を公開責任者が確認する。
+- [ ] Discordブログの初期公開記事・画像・投稿者表示を確認する。未承認の下書きやテスト投稿は公開しない。
+
+## 3. GitHub Actions Secrets
 Repository Settings → Secrets and variables → Actions で登録する。値をチャット、Issue、PR、ログへ貼り付けない。
 - [ ] `PRISMA_DATABASE_URL`：日次暗号化バックアップ用のPrisma Postgres接続URL。
 - [ ] `BACKUP_ENCRYPTION_KEY`：独立した32バイト鍵を64桁hexで設定。OTP_PEPPER等と使い回さず、オフライン保管する。
 - [ ] `PRISMA_TEST_DATABASE_URL`：任意。使い捨ての非本番DB専用。Smoke Testにのみ使用し、本番DBを指定しない。
 
-## 3. Cloudflare Worker
+## 4. Cloudflare Worker
 - [ ] Cloudflareの利用条件・無料枠・現在の課金/支払方法要件を確認する。無料・カード不要の条件に合わなければ公開を止めて代替案を検討する。
 - [ ] `worker/wrangler.jsonc` のWorker名・互換日・Cronを確認する。
 - [ ] Worker Secretsへ登録する：`DISCORD_PUBLIC_KEY`、`DISCORD_BOT_TOKEN`、`ADMIN_REVIEW_CHANNEL_ID`、`DATABASE_URL`、`OTP_PEPPER`、`CLOUDINARY_CLOUD_NAME`、`CLOUDINARY_API_KEY`、`CLOUDINARY_API_SECRET`。
@@ -42,7 +48,7 @@ Repository Settings → Secrets and variables → Actions で登録する。値�
 - [ ] Secret値がデプロイログやリポジトリへ出ないことを確認する。
 - [ ] Cloudinary Freeの月間クレジット・帯域・変換条件と利用量通知/停止方法を確認する。
 
-## 4. Prisma Postgres
+## 5. Prisma Postgres
 - [ ] 専用の非本番DBを作成し、`PRISMA_TEST_DATABASE_URL` を登録する。
 - [ ] GitHub Actionsの `Prisma Postgres non-production smoke test` を実行し、確認欄に `TEST DATABASE` と入力する。
 - [ ] 専用非本番DBへの全マイグレーションとWorker読み取りテスト結果を確認する。
@@ -50,7 +56,7 @@ Repository Settings → Secrets and variables → Actions で登録する。値�
 - [ ] 本番適用前バックアップと、別の隔離DBへの復元訓練を行う。
 - [ ] 本番マイグレーションは明示承認後、担当者・時間帯・ロールバック手順を決めて実施する。
 
-## 5. Discord Application
+## 6. Discord Application
 - [ ] Discord Developer PortalでApplication/Bot、Public Key、Bot Tokenを確認する。
 - [ ] BotをGuildへ招待し、必要なチャンネル権限・管理者ロール・承認チャンネルを確認する。
 - [ ] Worker検証用Guildでは `bot/` ディレクトリから `npm run register:worker` を実行し、37個のWorker対応コマンドだけを登録する。旧 `npm run register` は `/blog-submit` とバックアップ4コマンドも登録するためWorker切替には使用しない。
@@ -58,20 +64,20 @@ Repository Settings → Secrets and variables → Actions で登録する。値�
 - [ ] 本番Endpoint切替はGuild/Application管理者の明示承認後に行う。
 - [ ] テストGuildで投稿者本人の承認禁止、管理者限定操作、OTP、緊急停止、復旧承認を確認する。
 
-## 6. 公式サイト接続
+## 7. 公式サイト接続
 - [ ] Worker公開API・CORS・HTTPS・画像URLを確認する。
 - [ ] `PUBLIC_SITE_ORIGIN` がGitHub PagesのOrigin `https://ohisamagamebu.github.io` と一致することを確認する。
 - [ ] `data/blog-config.json` の `apiBaseUrl` はWorker本番疎通確認後に設定する。
 - [ ] API停止時の静的データへのフォールバック、一覧・詳細・ページング・画像表示を確認する。
 
-## 7. バックアップ・監視
+## 8. バックアップ・監視
 - [ ] GitHub Actionsの暗号化バックアップを手動実行し、ArtifactとSHA-256 sidecarを確認する。
 - [ ] 暗号化アーカイブ検証に加え、隔離DBへの実復元と代表データの整合性確認を行う。
 - [ ] 復号鍵を別保管し、復旧担当者を決める。
 - [ ] Worker Cronの監視先、Discord通知先、24時間監視の再開条件を確認する。
 - [ ] Cloudinary画像はPostgresバックアップに含まれないため、画像保全・再アップロード手順を決める。
 
-## 8. 公開判定
+## 9. 公開判定
 以下すべてが満たされ、公開責任者が明示承認した場合のみ公開する。
 - [ ] リリース候補SHAの全CI成功
 - [ ] 専用非本番DBのSmoke Test成功
@@ -81,7 +87,7 @@ Repository Settings → Secrets and variables → Actions で登録する。値�
 - [ ] 本番マイグレーション、Endpoint切替、GitHub Pages接続変更の作業計画・ロールバック計画確定
 - [ ] 公開責任者の明示承認
 
-## 9. Legacy Gateway command parity gate
+## 10. Legacy Gateway command parity gate
 - [ ] The owner has reviewed the remaining legacy workflow differences documented in [worker/README.md](README.md#legacy-command-parity-and-cutover-gate): `/blog-submit` is replaced by the draft workflow; backup commands are replaced by GitHub Actions and the recovery runbook. `/panel` has a Worker implementation, with live runtime verification still required.
 - [ ] **Verify `/panel` migration before cutover.** The Worker route implements pending/published counts and emergency-stop state, refresh, a pending-blog list paginated at 10 posts per page, and Worker/Discord API/database health. It enforces administrator permissions on commands and every component interaction and audits panel opens/refreshes. Pure rendering/pagination tests and signed-interaction tests rejecting unauthorized `/panel` commands and buttons are included; the latest Worker CI has passed. Remaining release evidence: verify the registered Discord command payload against the deployed Worker route; exercise database query failures and live health with configured non-production secrets. These are runtime/integration checks and are not proven by the current unit-test CI. The Worker intentionally does not claim Gateway connectivity or process uptime.
 - [ ] The owner has explicitly accepted replacing `/blog-submit` with the multi-step draft workflow, or equivalent functionality has been implemented and tested.
