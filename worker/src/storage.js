@@ -81,7 +81,7 @@ export async function uploadDiscordImage(env, attachment, postId, position) {
       if (done) break;
       total += value.byteLength;
       if (total > MAX_IMAGE_BYTES || total > size) {
-        await reader.cancel();
+        await reader.cancel().catch(() => {});
         throw new Error(total > MAX_IMAGE_BYTES
           ? "写真は1枚8MB以内にしてください。"
           : "画像サイズが不正です。");
