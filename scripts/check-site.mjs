@@ -59,10 +59,10 @@ checks.push(
 const htmlFiles = collectHtmlFiles('.');
 checks.push(
   ['all HTML pages use the current shared JavaScript cache key', htmlFiles.length > 0 && htmlFiles.every(file =>
-    .includes('assets/js/site.js?v=20261230-1')
+    fs.readFileSync(file, 'utf8').includes('assets/js/site.js?v=20261230-1')
   )],
   ['all HTML pages use the current shared CSS cache key', htmlFiles.length > 0 && htmlFiles.every(file =>
-    .includes('assets/css/style.css?v=20261228-17')
+    fs.readFileSync(file, 'utf8').includes('assets/css/style.css?v=20261228-17')
   )]
 );
 
