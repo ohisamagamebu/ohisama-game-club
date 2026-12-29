@@ -24,3 +24,26 @@ export function buildWorkerCommandPayload(commands) {
   }
   return payload;
 }
+
+export function verifyRegisteredWorkerCommands(expected, registered) {
+  if (!Array.isArray(expected) || !Array.isArray(registered)) {
+    throw new TypeError("Expected and registered commands must be arrays.");
+  }
+  const expectedNames = expected.map(command => command?.name);
+  const registeredNames = registered.map(command => command?.name);
+  if (expectedNames.some(name => typeof name !== "string" || !name) ||
+      registeredNames.some(name => typeof name !== "string" || !name)) {
+    throw new TypeError("Registered commands must all have non-empty names.");
+  }
+  if (new Set(registeredNames).size !== registeredNames.length) {
+    throw new Error("Discord returned duplicate registered command names.");
+  }
+  const expectedSet = new Set(expectedNames);
+  const registeredSet = new Set(registeredNames);
+  const missing = expectedNames.filter(name => !registeredSet.has(name));
+  const unexpected = registeredNames.filter(name => !expectedSet.has(name));
+  if (missing.length || unexpected.length || registeredNames.length !== expectedNames.length) {
+    throw new Error(`Discord command registration mismatch. Missing: ${missing.join(", ") || "none"}. Unexpected: ${unexpected.join(", ") || "none"}.`);
+  }
+  return registeredNames.length;
+}
