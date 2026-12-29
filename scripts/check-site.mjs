@@ -4,6 +4,7 @@ import path from 'node:path';
 const html = fs.readFileSync('blog/index.html', 'utf8');
 const js = fs.readFileSync('assets/js/site.js', 'utf8');
 const memberProfile = fs.readFileSync('member/profile/index.html', 'utf8');
+const newsPage = fs.readFileSync('news/index.html', 'utf8');
 const news = JSON.parse(fs.readFileSync('data/news.json', 'utf8'));
 const members = JSON.parse(fs.readFileSync('data/members.json', 'utf8'));
 
@@ -27,7 +28,9 @@ const checks = [
   ['sponsor links use HTTPS URL validation', js.includes('externalHttpsUrl(p.url)')],
   ['member blog author normalization strips whitespace', js.includes("replace(/\\s/g")],
   ['member blog author normalization removes numeric zero padding', js.includes("replace(/0+(\\d+)/g")],
-  ['invalid news article IDs do not fall back to the first article', js.includes('const n = id ? news.find(x=>x.id===id) : null;')]
+  ['invalid news article IDs do not fall back to the first article', js.includes('const n = id ? news.find(x=>x.id===id) : null;')],
+  ['news page exposes every supported category filter', ['event', 'info', 'report'].every(category => newsPage.includes(`data-filter="${category}"`))],
+  ['news page category filters exclude unsupported values', [...newsPage.matchAll(/data-filter="([^"]+)"/g)].map(match => match[1]).filter(value => value !== 'all').every(value => ['event', 'info', 'report'].includes(value))]
 ];
 
 function collectHtmlFiles(directory) {
