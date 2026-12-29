@@ -114,3 +114,16 @@ Prisma Postgres non-production smoke test. To use it:
 The workflow does not create or modify user content. Applying migrations changes
 the test database schema, so it must remain a dedicated non-production database.
 This test is optional and cannot run until the secret is configured.
+
+### Smoke-test safety boundary
+
+The smoke workflow requires the exact `TEST DATABASE` dispatch confirmation and
+fails if `PRISMA_TEST_DATABASE_URL` is unset. Its migration step changes the
+schema of the configured database, so the secret must point only to a dedicated,
+disposable non-production database. The Worker smoke script then performs
+read-only connectivity and SELECT-based queries; it does not create, update, or
+delete application records. Its output contains aggregate row counts and a
+boolean emergency-stop configuration indicator, not member, blog, incident, or
+recovery-task contents. The confirmation phrase is an operator safeguard, not
+a technical proof that the URL is non-production: verify the database project
+and host before saving the secret or dispatching the workflow.
