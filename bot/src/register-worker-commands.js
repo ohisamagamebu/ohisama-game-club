@@ -1,3 +1,4 @@
+import "dotenv/config";
 import { commands } from "./commands.js";
 
 const required = ["DISCORD_TOKEN", "DISCORD_APPLICATION_ID", "DISCORD_GUILD_ID"];
