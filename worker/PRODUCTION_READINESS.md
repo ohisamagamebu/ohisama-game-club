@@ -237,3 +237,10 @@ Repository Settings → Secrets and variables → Actions で登録する。値�
 - 同じコミットのpushイベントではCloudflare Worker CIも成功（Run ID `52563185725`、Job `worker-check`）。Pull Requestイベントの4系統とは別の実行として確認した。
 - これはGitHub Actions上のコード・テスト検証の証跡であり、Prisma Postgres実接続、Discord Guild実機操作、Cloudinary実接続、バックアップWorkflowの本番schedule実行・Artifact復元を証明しない。
 - PR #2は引き続きDraft・未マージ。本番移行や公開の承認を意味しない。
+
+### 25.3 公式サイト初期データの静的監査（2026-12-30）
+
+- `data/members.json` は20件すべて表示名が `メンバー01`〜`メンバー20` の仮データで、X・YouTube・追加リンクも全件未設定。実際の掲載情報と本人の掲載同意を確認するまで公開用データとして使用しない。
+- `data/news.json` は7件すべて初期サンプル記事。本文に「詳細は決まり次第」という共通の案内文が含まれ、イベント・企画の実施状況や告知内容の事実確認が必要。
+- 監査時、`blog-start` と `welcome` の2件で表示カテゴリ（`category`）と一覧絞り込み用キー（`categoryKey`）が不一致だった。ニュース一覧は `categoryKey` で絞り込むため、`blog-start` を `report`、`welcome` を `info` に修正した（commit `caf38bb84bad4adb680343db5262dc1a36a1f48f`）。
+- この修正はカテゴリ絞り込みデータの整合性のみを直したもの。ニュースの実在性・公開可否やメンバープロフィールの正確性・掲載同意を保証しない。
