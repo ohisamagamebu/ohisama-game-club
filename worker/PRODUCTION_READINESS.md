@@ -1,0 +1,70 @@
+# Cloudflare Workers移行版 本番リリース準備チェックリスト
+
+> **現在の判定：本番公開不可（外部アカウント設定・実DB検証・実機試験が未完了）**
+>
+> 対象は `feature/cloudflare-workers-migration` のCloudflare Workers + Prisma Postgres + Cloudinary構成です。旧Gateway Botのコンテナ方式・S3互換ストレージ方式とは区別してください。
+
+## 1. リリース候補を固定する
+- [ ] PR #1（公式サイト・Discord Bot基盤）とPR #2（Cloudflare Workers移行）の差分・依存関係をレビューする。
+- [ ] PR #2のベースがPR #1の機能ブランチであることを確認し、マージ順序を公開責任者が決める。
+- [ ] リリース候補SHAと、そのSHAに紐づく公式サイト・Worker・Discord Bot・バックアップCIの成功を記録する。
+- [ ] Secret、実ユーザー情報、意図しない本番識別子が差分に含まれていないことを確認する。
+- [ ] リリース担当者とロールバック責任者を決める。
+
+## 2. GitHub Actions Secrets
+Repository Settings → Secrets and variables → Actions で登録する。値をチャット、Issue、PR、ログへ貼り付けない。
+- [ ] `PRISMA_DATABASE_URL`：日次暗号化バックアップ用のPrisma Postgres接続URL。
+- [ ] `BACKUP_ENCRYPTION_KEY`：独立した32バイト鍵を64桁hexで設定。OTP_PEPPER等と使い回さず、オフライン保管する。
+- [ ] `PRISMA_TEST_DATABASE_URL`：任意。使い捨ての非本番DB専用。Smoke Testにのみ使用し、本番DBを指定しない。
+
+## 3. Cloudflare Worker
+- [ ] Cloudflareの利用条件・無料枠・現在の課金/支払方法要件を確認する。無料・カード不要の条件に合わなければ公開を止めて代替案を検討する。
+- [ ] `worker/wrangler.jsonc` のWorker名・互換日・Cronを確認する。
+- [ ] Worker Secretsへ登録する：`DISCORD_PUBLIC_KEY`、`DISCORD_BOT_TOKEN`、`ADMIN_REVIEW_CHANNEL_ID`、`DATABASE_URL`、`OTP_PEPPER`、`CLOUDINARY_CLOUD_NAME`、`CLOUDINARY_API_KEY`、`CLOUDINARY_API_SECRET`。
+- [ ] 任意設定：`ADMIN_LOG_CHANNEL_ID`、`BLOG_ADMIN_ROLE_IDS`、`SERVER_ADMIN_ROLE_IDS`、`PUBLIC_SITE_HEALTH_URL`。
+- [ ] Secret値がデプロイログやリポジトリへ出ないことを確認する。
+- [ ] Cloudinary Freeの月間クレジット・帯域・変換条件と利用量通知/停止方法を確認する。
+
+## 4. Prisma Postgres
+- [ ] 専用の非本番DBを作成し、`PRISMA_TEST_DATABASE_URL` を登録する。
+- [ ] GitHub Actionsの `Prisma Postgres non-production smoke test` を実行し、確認欄に `TEST DATABASE` と入力する。
+- [ ] 専用非本番DBへの全マイグレーションとWorker読み取りテスト結果を確認する。
+- [ ] 本番DBの接続先・所有者・空DBか既存DBか・移行方針を確認する。
+- [ ] 本番適用前バックアップと、別の隔離DBへの復元訓練を行う。
+- [ ] 本番マイグレーションは明示承認後、担当者・時間帯・ロールバック手順を決めて実施する。
+
+## 5. Discord Application
+- [ ] Discord Developer PortalでApplication/Bot、Public Key、Bot Tokenを確認する。
+- [ ] BotをGuildへ招待し、必要なチャンネル権限・管理者ロール・承認チャンネルを確認する。
+- [ ] Workerを検証環境へデプロイし、署名検証・PING/PONG・疎通を確認するまでInteractions Endpointを変更しない。
+- [ ] 本番Endpoint切替はGuild/Application管理者の明示承認後に行う。
+- [ ] テストGuildで投稿者本人の承認禁止、管理者限定操作、OTP、緊急停止、復旧承認を確認する。
+
+## 6. 公式サイト接続
+- [ ] Worker公開API・CORS・HTTPS・画像URLを確認する。
+- [ ] `PUBLIC_SITE_ORIGIN` がGitHub PagesのOrigin `https://ohisamagamebu.github.io` と一致することを確認する。
+- [ ] `data/blog-config.json` の `apiBaseUrl` はWorker本番疎通確認後に設定する。
+- [ ] API停止時の静的データへのフォールバック、一覧・詳細・ページング・画像表示を確認する。
+
+## 7. バックアップ・監視
+- [ ] GitHub Actionsの暗号化バックアップを手動実行し、ArtifactとSHA-256 sidecarを確認する。
+- [ ] 暗号化アーカイブ検証に加え、隔離DBへの実復元と代表データの整合性確認を行う。
+- [ ] 復号鍵を別保管し、復旧担当者を決める。
+- [ ] Worker Cronの監視先、Discord通知先、24時間監視の再開条件を確認する。
+- [ ] Cloudinary画像はPostgresバックアップに含まれないため、画像保全・再アップロード手順を決める。
+
+## 8. 公開判定
+以下すべてが満たされ、公開責任者が明示承認した場合のみ公開する。
+- [ ] リリース候補SHAの全CI成功
+- [ ] 専用非本番DBのSmoke Test成功
+- [ ] テストGuildで投稿→承認→公開→非公開化/再公開申請まで実機試験成功
+- [ ] 本番DBのバックアップ・隔離復元訓練完了
+- [ ] Worker・Discord・CloudinaryのSecretと権限を二者確認
+- [ ] 本番マイグレーション、Endpoint切替、GitHub Pages接続変更の作業計画・ロールバック計画確定
+- [ ] 公開責任者の明示承認
+
+## 未完了事項と保証範囲
+- GitHub Secrets、Worker Secrets、Guild設定、DB接続情報は未登録であり、実環境Smoke Test・バックアップ・復元訓練は未実施。
+- CI成功はコード検査であり、Cloudflare・Prisma Postgres・Cloudinary・Discordの実接続成功を意味しない。
+- 本番マイグレーション、Workerデプロイ、Discord Interactions Endpoint変更、PRマージ、GitHub Pages公開は未実施。
+- 公開可否は上記証跡を確認してから判断する。
