@@ -103,6 +103,26 @@ test("incident-list rejects members without administrator permissions", async ()
   assert.match(body.data.content, /管理者専用機能/);
 });
 
+test("recovery-task-assign rejects members without administrator permissions", async () => {
+  const pair = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
+  const publicKey = hex(await crypto.subtle.exportKey("raw", pair.publicKey));
+  const request = await signedRequest({
+    type: 2,
+    application_id: "123456789012345678",
+    token: "recovery-task-assign-token",
+    data: { name: "recovery-task-assign", options: [
+      { name: "task-id", type: 3, value: "00000000-0000-4000-8000-000000000001" },
+      { name: "assignee", type: 6, value: "123456789012345679" }
+    ] },
+    member: { user: { id: "123456789012345678" }, roles: [], permissions: "0" }
+  }, pair);
+  const response = await worker.fetch(request, { DISCORD_PUBLIC_KEY: publicKey }, { waitUntil() {} });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.type, 4);
+  assert.match(body.data.content, /管理者専用機能/);
+});
+
 test("admin panel slash command rejects users without administrator permissions", async () => {
   const pair = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
   const publicKey = hex(await crypto.subtle.exportKey("raw", pair.publicKey));
