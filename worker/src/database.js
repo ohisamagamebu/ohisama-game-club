@@ -207,7 +207,7 @@ export async function saveBlogDraft(env, input) {
     });
     return { id, title, imageCount: images.length };
   } catch (error) {
-    await Promise.allSettled(images.map(image => deleteCloudinaryImage(env, image.key)));
+    await Promise.allSettled(images.map(image => cleanupUploadedImageIfUnreferenced(env, image.key)));
     throw error;
   }
 }
