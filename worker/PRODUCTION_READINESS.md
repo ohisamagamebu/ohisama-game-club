@@ -158,3 +158,12 @@ Repository Settings → Secrets and variables → Actions で登録する。値�
 - Revocation locks and updates the delegation row, but an action that already passed its separate permission lookup may continue concurrently with a later revocation. Treat revocation as preventing subsequent authorization checks, not as cancellation of in-flight work; verify task state and audit history after urgent revocations.
 - Both grant and revoke currently refuse changes while emergency stop is enabled. This prevents delegation changes during the freeze, but also means an active proxy cannot be revoked through this workflow until the stop is lifted. Confirm this operational trade-off before production; consider a narrowly scoped emergency revocation path if immediate revocation during an incident is required.
 - Static review only; concurrent grant/revoke/action races and live role/OTP flows still require non-production integration tests.
+
+## 19. 緊急停止の書き込み境界・復旧操作の例外監査（2026-12-30）
+- `activateEmergencyStopWorker` は `system_settings.emergency_stop` をトランザクション内で `FOR UPDATE` ロックし、障害記録・停止状態・監査ログを同一トランザクションで更新する。既に停止中なら再度障害を作らず、状態を維持する。
+- 通常のブログ書き込みで使う `assertWorkerWritesEnabled` は同じ設定行を `FOR SHARE` でロックし、設定欠落・形式不正・DB読取不能を fail-closed として拒否する。停止切替の `FOR UPDATE` と競合するため、停止処理と当該トランザクションが直列化される設計である。
+- 予約公開処理もトランザクション開始時に同じ停止チェックを通し、ジョブと記事を `FOR UPDATE ... SKIP LOCKED` で取得する。停止状態のときは予約公開を行わない。
+- 承認・却下にも同じ停止チェックがあり、記事行ロックと状態条件を併用する。停止中に通常の公開審査を進めない設計を確認した。
+- 一方、障害記録・復旧タスクの作成/更新・復旧進捗の記録・監査ログ参照・緊急停止状態の確認・解除申請/承認は、停止中も利用可能な復旧系操作として分離されている。特に解除は申請者本人の承認を拒否し、別管理者の投票、申請期限、安全確認記録、停止状態の再確認を経てから停止を解除する。解除後は24時間の強化監視状態を設定する。
+- これは静的コードレビューであり、DBロックの実際の競合順序、停止操作と予約公開/承認が同時発生した場合のロールバック、複数管理者による解除投票、障害時の実機動作は未検証。非本番DBで競合テストを実施するまで本番GO判定には使わない。
+- 緊急停止は「全機能停止」ではなく「通常のブログ書き込み停止＋復旧に必要な管理操作の継続」である。運用手順・管理者向け説明でもこの境界を明示する。
