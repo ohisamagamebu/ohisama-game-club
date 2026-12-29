@@ -176,3 +176,11 @@ Repository Settings → Secrets and variables → Actions で登録する。値�
 - Discord入口ではタスク作成・担当変更・最終承認を管理者専用とし、最終承認はOTP確認を経由する。タスク一覧・履歴・進捗更新・完了報告・第三者テストは管理者または該当する代理権限で制御され、代理利用者の一覧表示は担当タスクに限定する。
 - 静的レビューで確認した状態遷移と職務分離に新たな明白な迂回経路は見つからなかった。ただし、担当変更と完了/テストの同時実行、失敗テスト後の再割当・再完了・再テスト、複数管理者による最終承認の並行実行、OTP後のDB障害は非本番DB統合テストが必要。
 - 本項はコードの静的監査記録であり、実データを使った運用検証や本番準備完了を意味しない。
+
+## 21. Discord interaction signature and replay-window audit
+
+- The Worker reads the raw request body before parsing JSON, rejects bodies larger than 1 MiB (including streamed bodies whose declared length is absent or inaccurate), and rejects invalid UTF-8. It validates the configured public key, the 64-byte Ed25519 signature encoding, and a numeric timestamp; it rejects timestamps outside a five-minute clock-skew window and verifies the signature over the exact `timestamp + rawBody` bytes before parsing or dispatching the interaction.
+- Malformed keys/signatures, stale timestamps, and cryptographic import/verification errors fail closed with an unauthorized response. No signature-verification bypass was identified in this static review.
+- The timestamp window limits the replay lifetime but is not a replay cache. A captured, correctly signed request can be submitted again within the accepted five-minute window. The inspected interaction entrypoint does not persist or reject previously processed `interaction.id` values. Depending on the command, a replay could repeat a non-idempotent action or create duplicate side effects; one-time OTP consumption and individual database constraints may limit particular operations but do not establish global interaction idempotency.
+- Before production, add or verify a durable interaction-ID idempotency guard for state-changing interactions (with an expiry longer than the accepted replay window), and make the claim atomic so concurrent duplicate deliveries cannot both execute. Define how deferred/background work records completion and how legitimate Discord retries receive a safe response. Exercise same-ID sequential and concurrent replay against a disposable non-production database, including a failure after the idempotency claim.
+- Static source review only. No live signed-request replay test, database-backed idempotency test, or deployed endpoint test was performed. Do not treat this audit as production readiness evidence.
