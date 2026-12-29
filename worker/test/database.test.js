@@ -165,6 +165,22 @@ test("recovery task testing requires an independent third party", async () => {
   assert.doesNotThrow(() => assertIndependentRecoveryTester(task, "123456789012345680"));
 });
 
+test("recovery task final approval requires an independent administrator", async () => {
+  const { assertIndependentRecoveryApprover } = await import("../src/database.js");
+  const task = {
+    created_by_discord_id: "123456789012345678",
+    completed_by_discord_id: "123456789012345679",
+    tested_by_discord_id: "123456789012345680"
+  };
+  for (const actorId of Object.values(task)) {
+    assert.throws(
+      () => assertIndependentRecoveryApprover(task, actorId),
+      /作成者・作業完了者・テスト担当者は最終承認できません/
+    );
+  }
+  assert.doesNotThrow(() => assertIndependentRecoveryApprover(task, "123456789012345681"));
+});
+
 test("incident creation and update fail closed on malformed values before database access", async () => {
   const { createIncidentWorker, updateIncidentWorker } = await import("../src/database.js");
   await assert.rejects(createIncidentWorker({}, {
