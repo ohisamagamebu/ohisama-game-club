@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 
 const legacySource = readFileSync(new URL("../../bot/src/commands.js", import.meta.url), "utf8");
 const workerSource = readFileSync(new URL("../src/index.js", import.meta.url), "utf8");
+const databaseSource = readFileSync(new URL("../src/database.js", import.meta.url), "utf8");
 
 test("every legacy slash command is routed or explicitly accounted for", () => {
   const legacyCommands = [...legacySource.matchAll(/new SlashCommandBuilder\(\)\.setName\(['"]([^'"]+)['"]\)/g)]
@@ -37,4 +38,10 @@ test("every legacy slash command is routed or explicitly accounted for", () => {
 
   const directlyHandled = legacyCommands.filter((name) => routed.has(name));
   assert.equal(directlyHandled.length, 37, "review direct Worker command coverage when the registry changes");
+});
+
+
+test("Worker database SQL templates do not escape parameter interpolation", () => {
+  assert.doesNotMatch(databaseSource, /\\\\\$\\{/,
+    "escaped ${...} inside tagged SQL templates becomes literal SQL instead of a bound parameter");
 });
