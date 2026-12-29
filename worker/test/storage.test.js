@@ -138,3 +138,26 @@ test("Cloudinary image adapter rejects a mismatched declared Content-Length", as
   );
   assert.equal(uploadRequested, false);
 });
+
+test("Cloudinary image adapter stops a stream that exceeds Discord's declared size without Content-Length", async () => {
+  let uploadRequested = false;
+  const env = {
+    ...cloudinaryEnv,
+    IMAGE_FETCH: async url => {
+      if (String(url).startsWith("https://cdn.discordapp.com/")) {
+        return new Response(new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0]), { status: 200 });
+      }
+      uploadRequested = true;
+      return Response.json({});
+    }
+  };
+  await assert.rejects(
+    uploadDiscordImage(env, {
+      url: "https://cdn.discordapp.com/attachments/123/456/mismatch.png",
+      content_type: "image/png",
+      size: 8
+    }, "00000000-0000-4000-8000-000000000001", 0),
+    /画像サイズが不正/
+  );
+  assert.equal(uploadRequested, false);
+});
