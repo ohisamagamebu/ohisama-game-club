@@ -1057,8 +1057,9 @@ export async function completeRecoveryTaskWorker(env, input) {
 }
 
 export function assertIndependentRecoveryTester(task, actorId) {
-  if (task?.created_by_discord_id === actorId || task?.completed_by_discord_id === actorId) {
-    throw new Error("タスク作成者・完了報告者本人はテストできません。独立した第三者が実施してください。");
+  const assignees = Array.isArray(task?.assignees) ? task.assignees : [];
+  if (task?.created_by_discord_id === actorId || task?.completed_by_discord_id === actorId || assignees.includes(actorId)) {
+    throw new Error("タスク作成者・担当者・完了報告者本人はテストできません。独立した第三者が実施してください。");
   }
 }
 
