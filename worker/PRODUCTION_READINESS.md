@@ -192,3 +192,11 @@ Repository Settings → Secrets and variables → Actions で登録する。値�
 - ただしvisitorTokenはクライアントが新規生成できる識別子であり、認証済み利用者や人間の閲覧を証明しない。攻撃者が多数のUUIDを送れば同一日内でも閲覧数を水増しできる。現状のコード経路ではIP/利用者単位のレート制限、異常増加検知、ボット判定は確認できなかった。閲覧数は参考指標として扱い、ランキング・報酬・重要な意思決定の根拠にしないこと。公開前にCloudflare側のレート制限/WAFルール、異常値監視、または信頼できる計測方式を検討する。
 - 公開APIの成功応答には `cache-control: no-store` が付くが、一部のエラー応答には同ヘッダーが付かない。現在の応答は公開情報または汎用エラーに限られるものの、将来個人情報・管理情報を返す経路を追加する場合は全応答のキャッシュ方針を明示すること。
 - 本項はWorkerルートとSQLの静的レビューであり、Cloudflare WAF/Rate Limiting設定、実ブラウザのCORS、キャッシュ/CDN挙動、実トラフィック下の悪用耐性は未検証。非本番環境でOrigin許可/拒否、OPTIONS、ページング境界、未公開記事拒否、閲覧数重複・大量トークン送信を検証するまで本番GO判定には使わない。
+
+## 23. GitHub Actionsバックアップ/Smoke Testワークフロー監査（2026-12-30）
+- 暗号化バックアップWorkflowは `contents: read` の最小権限、同時実行を抑止するconcurrency、45分の実行上限、PostgreSQL 17のcustom dump、2GiB上限、AES暗号化後の検証、平文dump削除、暗号化ファイルとSHA-256 sidecarのみのArtifact保存を行う。暗号鍵は64桁hexを事前検査し、Artifact保持期間は30日。ソース上、Artifactアップロード対象に平文dumpは含まれない。
+- ただしGitHub Actionsの `schedule` は既定ブランチ上のWorkflowが対象であり、現在のPRはDraftで未マージ、作業ブランチ上のWorkflowが本番スケジュールで稼働している証拠はない。既定ブランチにWorkflowが存在し、Secretsが登録され、実行成功とArtifact内容を確認するまでは「毎日バックアップ稼働中」と扱わない。Workflow Dispatchによる手動実行も未確認。
+- バックアップArtifactはGitHub ActionsのArtifactストレージに30日間保存される設定であり、GitHubアカウント/組織やArtifact保管先そのものの障害・権限喪失に対する独立したオフサイト保管ではない。復旧鍵はArtifactと別経路で保管し、暗号化ファイル・sidecarを別の保管先にも複製する運用を決めること。30日保持は設定値であり、実際の容量上限・保存可否・保持状況を定期確認する必要がある。
+- 非本番Smoke Test Workflowは入力文字列 `TEST DATABASE` と `PRISMA_TEST_DATABASE_URL` の存在を要求し、Bot側migration実行後にWorkerの読み取り専用接続テストを行う。確認文字列は誤操作防止のゲートであり、接続先が本当に使い捨て非本番DBかを技術的に判定しない。実行者はホスト/プロジェクト/DB名を別途照合すること。本番URLを誤登録した場合、migration stepが本番スキーマを変更し得る。
+- 両Workflowは `contents: read` に限定され、Worker CIも同権限でテストを実行する。現時点の確認では、これらWorkflowのCI実行成功や実Secrets登録を示す証跡は得られていない。PRがDraftであることに加え、バックアップ成功・復元訓練・非本番Smoke Testの完了は別途証明が必要。
+- 静的Workflowレビューのみ。実際のschedule起動、Artifactの取得/復号、隔離DB復元、Secretsのアクセス制御、誤接続防止は未検証であり、本番GO判定には使わない。
