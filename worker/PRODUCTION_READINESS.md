@@ -26,6 +26,8 @@
 - Discord Workerコマンド登録テストは、実際の `commands.js` 定義から42コマンドを読み込み、Worker用37コマンドへの絞り込みと登録応答の照合を検証する。
 - Worker署名テストには、一般メンバーによる `/recovery-task-assign` が管理者専用として拒否される回帰テストを追加し、Worker CI成功を確認した。
 - Bot CIでは構文・全テスト・本番Dockerイメージビルド・DBマイグレーション・冪等性/チェックサム検証・PostgreSQL 16の暗号化バックアップと隔離復元・Moto S3互換ストレージを使った暗号化バックアップ取得と隔離復元まで成功。
+
+- PR #1のベースブランチ `main` 上のコミット `fd7d381fafdbf8dedf2207b662e369eed68848c1` についても、公式サイトCI（run #52339112508）とDiscord bot CI（run #52339112288）の成功を確認した。PR #2はPR #1の機能ブランチをベースにしており、両PRは引き続きDraft・未マージ。
 - これはCI上の使い捨て環境での証跡であり、実Prisma Postgres・Discord Guild・Cloudinaryへの接続や本番公開を証明しない。上記の未完了チェックは引き続き必須。
 
 
