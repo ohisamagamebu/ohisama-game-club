@@ -148,6 +148,23 @@ test("recovery task commands validate UUIDs and input before database access", a
   }), /テスト結果は1〜2,000文字/);
 });
 
+test("recovery task testing requires an independent third party", async () => {
+  const { assertIndependentRecoveryTester } = await import("../src/database.js");
+  const task = {
+    created_by_discord_id: "123456789012345678",
+    completed_by_discord_id: "123456789012345679"
+  };
+  assert.throws(
+    () => assertIndependentRecoveryTester(task, "123456789012345678"),
+    /タスク作成者・完了報告者本人はテストできません/
+  );
+  assert.throws(
+    () => assertIndependentRecoveryTester(task, "123456789012345679"),
+    /タスク作成者・完了報告者本人はテストできません/
+  );
+  assert.doesNotThrow(() => assertIndependentRecoveryTester(task, "123456789012345680"));
+});
+
 test("incident creation and update fail closed on malformed values before database access", async () => {
   const { createIncidentWorker, updateIncidentWorker } = await import("../src/database.js");
   await assert.rejects(createIncidentWorker({}, {
