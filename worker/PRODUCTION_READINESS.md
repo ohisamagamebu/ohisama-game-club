@@ -63,6 +63,11 @@ Repository Settings → Secrets and variables → Actions で登録する。値�
 - [ ] 本番マイグレーション、Endpoint切替、GitHub Pages接続変更の作業計画・ロールバック計画確定
 - [ ] 公開責任者の明示承認
 
+## 9. Legacy Gateway command parity gate
+- [ ] The owner has reviewed the missing legacy commands documented in [worker/README.md](README.md#legacy-command-parity-and-cutover-gate): `/panel`, `/backup-run`, `/backup-list`, `/backup-verify`, and `/backup-restore-preview`.
+- [ ] The owner has explicitly accepted replacing `/blog-submit` with the multi-step draft workflow, or equivalent functionality has been implemented and tested.
+- [ ] No production Interactions Endpoint cutover or retirement of the Gateway bot occurs before this gate is satisfied.
+
 ## 未完了事項と保証範囲
 - GitHub Secrets、Worker Secrets、Guild設定、DB接続情報は未登録であり、実環境Smoke Test・バックアップ・復元訓練は未実施。
 - CI成功はコード検査であり、Cloudflare・Prisma Postgres・Cloudinary・Discordの実接続成功を意味しない。
