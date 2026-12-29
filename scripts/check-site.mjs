@@ -22,6 +22,8 @@ const checks = [
   ['external dynamic URLs are restricted to HTTPS', js.includes("parsed.protocol === 'https:' && !parsed.username && !parsed.password")],
   ['member social links use HTTPS URL validation', js.includes('externalHttpsUrl(m.x)') && js.includes('externalHttpsUrl(m.youtube)')],
   ['sponsor links use HTTPS URL validation', js.includes('externalHttpsUrl(p.url)')]
+  ,['member blog author normalization strips whitespace', js.includes("replace(/\\s/g")]
+  ,['member blog author normalization removes numeric zero padding', js.includes("replace(/0+(\\d+)/g")]
 ];
 
 for (const [name, passed] of checks) {
