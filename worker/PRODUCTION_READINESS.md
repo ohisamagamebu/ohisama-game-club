@@ -210,3 +210,11 @@ Repository Settings → Secrets and variables → Actions で登録する。値�
 - バックアップWorkflowの `BACKUP_ENCRYPTION_KEY` はGitHub Actions専用で、Worker Secretとしては参照されていない。`DISCORD_TOKEN`、`DISCORD_APPLICATION_ID`、`DISCORD_GUILD_ID` は別のGuildコマンド登録スクリプト用であり、Worker実行時の `DISCORD_BOT_TOKEN` と混同しない。
 - 設定名の静的照合で、現時点の明白な名称漏れ・誤記は確認されなかった。ただしGitHub/Cloudflareの実Secrets登録状態、値の正当性、実環境からの接続成功は確認できていない。値をチャットやリポジトリへ貼り付けず、非本番環境で一項目ずつ疎通確認すること。
 - この作業は設定台帳の静的レビューのみであり、Secret登録、デプロイ、Discord Endpoint変更、DB migration、実サービスへの接続は行っていない。
+
+## 25. 非本番Smoke Testのnpm lockfile前提を修正（2026-12-30）
+
+- `bot/` と `worker/` のディレクトリ内容を確認した時点で、どちらにも `package-lock.json` が存在しなかった。
+- その一方、`.github/workflows/prisma-postgres-smoke.yml` は両ディレクトリで `npm ci` を実行していた。`npm ci` は対応するlockfileがない場合に失敗するため、このSmoke Test WorkflowはDB接続テスト開始前の依存関係インストール段階で停止する構成だった。
+- 両ステップを既存のWorker CIと同じ `npm install` に変更し、lockfile未作成の現状でもWorkflowが依存関係をインストールできるようにした。
+- これはWorkflow定義の静的修正であり、実際のWorkflow実行・DB接続・migrationの成功を確認したものではない。将来lockfileをリポジトリ管理する場合は、両ディレクトリのlockfileを生成・コミットしたうえで `npm ci` に戻し、依存解決を固定することを推奨する。
+- 非本番DB専用のSecretと接続先確認、手動実行時の `TEST DATABASE` 入力は引き続き必須。本番DBを指定してはならない。
