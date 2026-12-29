@@ -200,3 +200,13 @@ Repository Settings → Secrets and variables → Actions で登録する。値�
 - 非本番Smoke Test Workflowは入力文字列 `TEST DATABASE` と `PRISMA_TEST_DATABASE_URL` の存在を要求し、Bot側migration実行後にWorkerの読み取り専用接続テストを行う。確認文字列は誤操作防止のゲートであり、接続先が本当に使い捨て非本番DBかを技術的に判定しない。実行者はホスト/プロジェクト/DB名を別途照合すること。本番URLを誤登録した場合、migration stepが本番スキーマを変更し得る。
 - 両Workflowは `contents: read` に限定され、Worker CIも同権限でテストを実行する。現時点の確認では、これらWorkflowのCI実行成功や実Secrets登録を示す証跡は得られていない。PRがDraftであることに加え、バックアップ成功・復元訓練・非本番Smoke Testの完了は別途証明が必要。
 - 静的Workflowレビューのみ。実際のschedule起動、Artifactの取得/復号、隔離DB復元、Secretsのアクセス制御、誤接続防止は未検証であり、本番GO判定には使わない。
+
+## 24. Worker環境変数・Secrets台帳の静的照合（2026-12-30）
+
+- `worker/src/index.js`、`worker/src/database.js`、`worker/src/storage.js`、`worker/wrangler.jsonc`、`worker/README.md`、GitHub Actions Workflowを相互照合した。
+- Workerの必須Secretは `DISCORD_PUBLIC_KEY`、`DISCORD_BOT_TOKEN`、`ADMIN_REVIEW_CHANNEL_ID`、`DATABASE_URL`、`OTP_PEPPER`、`CLOUDINARY_CLOUD_NAME`、`CLOUDINARY_API_KEY`、`CLOUDINARY_API_SECRET`。READMEと本チェックリストの名称に不一致は見つからなかった。
+- 任意のWorker設定は `ADMIN_LOG_CHANNEL_ID`、`BLOG_ADMIN_ROLE_IDS`、`SERVER_ADMIN_ROLE_IDS`、`PUBLIC_SITE_HEALTH_URL`。監視通知チャンネルは未指定時にレビュー用チャンネルへフォールバックし、サイト監視URLは `PUBLIC_SITE_ORIGIN` へフォールバックする。
+- `PUBLIC_SITE_ORIGIN` は `wrangler.jsonc` の非Secret変数として設定されている。Workerのコードが参照する `DATABASE_URL` と、GitHub Actionsのバックアップ用 `PRISMA_DATABASE_URL`、非本番Smoke Test用 `PRISMA_TEST_DATABASE_URL` は用途が異なるため、同じ名前・同じ接続先として扱わない。
+- バックアップWorkflowの `BACKUP_ENCRYPTION_KEY` はGitHub Actions専用で、Worker Secretとしては参照されていない。`DISCORD_TOKEN`、`DISCORD_APPLICATION_ID`、`DISCORD_GUILD_ID` は別のGuildコマンド登録スクリプト用であり、Worker実行時の `DISCORD_BOT_TOKEN` と混同しない。
+- 設定名の静的照合で、現時点の明白な名称漏れ・誤記は確認されなかった。ただしGitHub/Cloudflareの実Secrets登録状態、値の正当性、実環境からの接続成功は確認できていない。値をチャットやリポジトリへ貼り付けず、非本番環境で一項目ずつ疎通確認すること。
+- この作業は設定台帳の静的レビューのみであり、Secret登録、デプロイ、Discord Endpoint変更、DB migration、実サービスへの接続は行っていない。
