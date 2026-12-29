@@ -225,3 +225,15 @@ Repository Settings → Secrets and variables → Actions で登録する。値�
 - Workflowの変更自体が通常CIで検証されるよう、`bot-ci.yml` と `worker-ci.yml` のpush/pull_request path filtersへ `.github/workflows/prisma-postgres-smoke.yml` を追加した。これにより同Workflowを変更したPRではBot側・Worker側の既存チェックが起動する。
 - これはCI起動条件の静的更新。PRの実行結果はまだ確認できておらず、Workflow YAMLの専用lintや実DB Smoke Testが成功したという意味ではない。
 - `prisma-postgres-backup.yml` も `workflow_dispatch` とscheduleによる運用であり、default branchへの反映・Secrets登録・成功した実行とArtifact確認が揃うまで有効なバックアップ運用として扱わない。
+
+### 25.2 最新リリース候補コミットのCI証跡（2026-12-30）
+
+- 対象コミット：`5f16859a68ebf6424b33b7183cd3cbf86b90c19e`（非本番Smoke Test Workflowの変更検知条件追加と本チェックリスト更新）。
+- Pull Requestイベントで次の4 Workflowがすべて `completed / success`。各RunのJobも `completed / success` を確認した。
+  - Official website CI：Run ID `52563195884`、Job `static-site-checks`。
+  - Backup tooling CI：Run ID `52563195896`、Job `backup-tooling`。
+  - Discord bot CI：Run ID `52563195971`、Job `syntax-and-migrations`。
+  - Cloudflare Worker CI：Run ID `52563195883`、Job `worker-check`。
+- 同じコミットのpushイベントではCloudflare Worker CIも成功（Run ID `52563195883` と同一Pull Request runの重複ではなく、pushイベントの結果は別途確認済み）。この項の4系統の証跡はPull Requestイベントの各Run IDを基準とする。
+- これはGitHub Actions上のコード・テスト検証の証跡であり、Prisma Postgres実接続、Discord Guild実機操作、Cloudinary実接続、バックアップWorkflowの本番schedule実行・Artifact復元を証明しない。
+- PR #2は引き続きDraft・未マージ。本番移行や公開の承認を意味しない。
