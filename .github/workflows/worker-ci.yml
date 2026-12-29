@@ -9,6 +9,8 @@ on:
     paths:
       - "worker/**"
       - ".github/workflows/worker-ci.yml"
+permissions:
+  contents: read
 jobs:
   worker-check:
     runs-on: ubuntu-latest
