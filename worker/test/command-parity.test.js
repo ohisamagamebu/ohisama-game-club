@@ -18,8 +18,8 @@ test("every legacy slash command is routed or explicitly accounted for", () => {
     ...[...workerSource.matchAll(/const recoveryCommands\s*=\s*new Set\(\[([\s\S]*?)\]\)/g)]
       .flatMap((match) => [...match[1].matchAll(/["']([^"']+)["']/g)].map((entry) => entry[1])),
     ...[...workerSource.matchAll(/\[([\s\S]*?)\]\.includes\(interaction\.data\?\.name\)/g)]
-      .flatMap((match) => [...match[1].matchAll(/["']([^"']+)["']/g)].map((entry) => entry[1]))
-    ,...[...workerSource.matchAll(/blog-draft-image-(?:add|replace|remove)/g)].map((match) => match[0])
+      .flatMap((match) => [...match[1].matchAll(/["']([^"']+)["']/g)].map((entry) => entry[1])),
+    ...[...workerSource.matchAll(/blog-draft-image-(?:add|replace|remove)/g)].map((match) => match[0])
   ]);
 
   const documentedAlternatives = new Map([
