@@ -14,12 +14,14 @@
 
 ## 最新CI検証記録（2026-12-29）
 リリース候補ではなく、現ブランチの検証済みコード状態を記録する。
-- 検証コミット：`f71bb6d83d21da24fe3ba0033e070ea449c0a823`
-- Official website CI：成功（PR run #52545834159）
-- Cloudflare Worker CI：成功（push run #52545824498、PR run #52545834186）
-- Discord bot CI：成功（PR run #52545834191）
-- Backup tooling CI：成功（PR run #52545834157）
+- 検証コミット：`2225358ca48a9f674484409ea3f0a57e8eccce72`
+- Official website CI：成功（PR run #52546514123）
+- Cloudflare Worker CI：成功（push run #52546504805、PR run #52546514131）
+- Discord bot CI：成功（PR run #52546514139）
+- Backup tooling CI：成功（PR run #52546514088）
 - 画像追加・差し替え・新規下書き保存で、DBトランザクション結果が不明な場合にDB参照を確認せずアップロード画像を削除しないよう後片付け処理を統一した。
+- Cloudinary削除署名・管理対象外IDの拒否・孤立画像スキャンのページ上限と打ち切り通知を追加テストし、4系統すべてのCI成功を確認した。
+- Workerが参照するDBテーブルと既存17本のSQLマイグレーションを静的照合し、参照先テーブルの定義漏れがないことを確認した。
 - Discord Workerコマンド登録テストは、実際の `commands.js` 定義から42コマンドを読み込み、Worker用37コマンドへの絞り込みと登録応答の照合を検証する。
 - Worker署名テストには、一般メンバーによる `/recovery-task-assign` が管理者専用として拒否される回帰テストを追加し、Worker CI成功を確認した。
 - Bot CIでは構文・全テスト・本番Dockerイメージビルド・DBマイグレーション・冪等性/チェックサム検証・PostgreSQL 16の暗号化バックアップと隔離復元・Moto S3互換ストレージを使った暗号化バックアップ取得と隔離復元まで成功。
