@@ -271,6 +271,20 @@ function assertValidDraftIdentity(actorId, postId) {
   }
 }
 
+async function cleanupUploadedImageIfUnreferenced(env, objectKey) {
+  if (!objectKey) return;
+  try {
+    const db = database(env);
+    const references = await db.sql`
+      SELECT 1 FROM blog_images WHERE object_key = ${objectKey} LIMIT 1
+    `.collect();
+    if (references.length === 0) await deleteCloudinaryImage(env, objectKey);
+  } catch {
+    // If the database cannot prove the asset is unreferenced, preserve it.
+    // The scheduled orphan cleanup can safely revisit it after its age threshold.
+  }
+}
+
 async function assertWorkerWritesEnabled(tx, label = "下書き操作") {
   const settings = await tx.sql`
     SELECT value FROM system_settings WHERE key = 'emergency_stop' FOR SHARE
@@ -288,7 +302,6 @@ export async function addDraftImage(env, input) {
   if (!attachment || typeof attachment !== "object") throw new Error("追加する写真を指定してください。");
   const db = database(env);
   let uploaded = null;
-  let callbackCompleted = false;
   try {
     const result = await db.transaction(async tx => {
       await assertWorkerWritesEnabled(tx, "下書き写真の追加");
@@ -333,12 +346,11 @@ export async function addDraftImage(env, input) {
       const counts = await tx.sql`
         SELECT COUNT(*)::int AS count FROM blog_images WHERE post_id = ${postId}::uuid
       `.collect();
-      callbackCompleted = true;
       return { position, imageCount: Number(counts[0]?.count || 0) };
     });
     return result;
   } catch (error) {
-    if (uploaded && !callbackCompleted) await deleteCloudinaryImage(env, uploaded.key).catch(() => {});
+    if (uploaded) await cleanupUploadedImageIfUnreferenced(env, uploaded.key);
     throw error;
   }
 }
@@ -352,7 +364,6 @@ export async function replaceDraftImage(env, input) {
   const db = database(env);
   let uploaded = null;
   let previous = null;
-  let callbackCompleted = false;
   try {
     const result = await db.transaction(async tx => {
       await assertWorkerWritesEnabled(tx, "下書き写真の差し替え");
@@ -387,13 +398,12 @@ export async function replaceDraftImage(env, input) {
            ${JSON.stringify({ position, objectKey: previous })}::jsonb,
            ${JSON.stringify({ position, objectKey: uploaded.key })}::jsonb, true)
       `;
-      callbackCompleted = true;
       return { position };
     });
     if (previous) await deleteCloudinaryImage(env, previous).catch(() => {});
     return result;
   } catch (error) {
-    if (uploaded && !callbackCompleted) await deleteCloudinaryImage(env, uploaded.key).catch(() => {});
+    if (uploaded) await cleanupUploadedImageIfUnreferenced(env, uploaded.key);
     throw error;
   }
 }
