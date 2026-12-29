@@ -244,3 +244,12 @@ Repository Settings → Secrets and variables → Actions で登録する。値�
 - `data/news.json` は7件すべて初期サンプル記事。本文に「詳細は決まり次第」という共通の案内文が含まれ、イベント・企画の実施状況や告知内容の事実確認が必要。
 - 監査時、`blog-start` と `welcome` の2件で表示カテゴリ（`category`）と一覧絞り込み用キー（`categoryKey`）が不一致だった。ニュース一覧は `categoryKey` で絞り込むため、`blog-start` を `report`、`welcome` を `info` に修正した（commit `caf38bb84bad4adb680343db5262dc1a36a1f48f`）。
 - この修正はカテゴリ絞り込みデータの整合性のみを直したもの。ニュースの実在性・公開可否やメンバープロフィールの正確性・掲載同意を保証しない。
+
+## 最新CI検証記録（2026-12-30）
+- 検証コミット：`a44997aa8352dc0d442183f414046f9bbed8ac74`。
+- Official website CI：成功（run #52588746323）。NEWSカテゴリー絞り込みの静的検査を追加したコミットを含む。
+- Cloudflare Worker CI：成功（run #52588746283）。
+- Backup tooling CI：成功（run #52588746286）。
+- Discord bot CI：成功（run #52588746440）。
+- 上記4系統すべてのGitHub Actionsジョブが完了・successであることを確認。
+- これはCI上のコード検査結果であり、実Prisma Postgres・Discord Guild・Cloudinaryへの接続、実機試験、本番公開を証明しない。未完了の外部設定・非本番DB Smoke Test・バックアップ復元訓練・公開承認は引き続き必須。
