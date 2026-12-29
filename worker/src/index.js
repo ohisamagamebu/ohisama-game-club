@@ -1,3 +1,4 @@
+import { buildAdminPanelMessage, buildPendingPanelMessage, buildPanelHealthMessage, parsePanelPage } from "./panel.js";
 import {
   sendBlogReviewMessage,
   sendUserDirectMessage,
@@ -10,6 +11,8 @@ import {
 } from "./discord.js";
 import {
   checkDatabase,
+  getAdminPanelSummaryWorker,
+  listPendingBlogsForPanelWorker,
   getPublicBlog,
   listPublicBlogs,
   listPublicMembers,
@@ -419,7 +422,7 @@ async function handleDiscordInteraction(request, env, ctx) {
   }
 
 
-  const recoveryCommands = new Set(["incident-create","incident-update","incident-list","recovery-report","recovery-task-create","recovery-task-assign","recovery-task-list","recovery-task-history","recovery-task-update","recovery-task-complete","recovery-task-test","recovery-task-approve","emergency-stop","emergency-status","recovery-progress","proxy-admin-grant","proxy-admin-list","proxy-admin-revoke","audit-recent","emergency-resume-request","member-list","member-create","member-edit","member-status","blog-unpublish","blog-republish","blog-edit","blog-image-cleanup"]);
+  const recoveryCommands = new Set(["panel","incident-create","incident-update","incident-list","recovery-report","recovery-task-create","recovery-task-assign","recovery-task-list","recovery-task-history","recovery-task-update","recovery-task-complete","recovery-task-test","recovery-task-approve","emergency-stop","emergency-status","recovery-progress","proxy-admin-grant","proxy-admin-list","proxy-admin-revoke","audit-recent","emergency-resume-request","member-list","member-create","member-edit","member-status","blog-unpublish","blog-republish","blog-edit","blog-image-cleanup"]);
   if (interaction.type === 2 && recoveryCommands.has(interaction.data?.name)) {
     const user = interaction.member?.user || interaction.user;
     if (!user?.id) return json({type:4,data:{content:"Discordユーザー情報を確認できませんでした。",flags:64}});
@@ -428,7 +431,7 @@ async function handleDiscordInteraction(request, env, ctx) {
     const options=Array.isArray(interaction.data.options)?interaction.data.options:[];
     const value=name=>options.find(option=>option.name===name)?.value;
     const userValue=name=>{const id=value(name);return id?(interaction.data.resolved?.users?.[id]?.id||id):null;};
-    const adminCommands=new Set(["incident-create","incident-update","recovery-report","recovery-task-create","recovery-task-assign","recovery-task-approve","emergency-stop","emergency-status","proxy-admin-grant","proxy-admin-list","proxy-admin-revoke","audit-recent","emergency-resume-request","member-list","member-create","member-edit","member-status","blog-unpublish","blog-republish","blog-edit","blog-image-cleanup"]);
+    const adminCommands=new Set(["panel","incident-create","incident-update","recovery-report","recovery-task-create","recovery-task-assign","recovery-task-approve","emergency-stop","emergency-status","proxy-admin-grant","proxy-admin-list","proxy-admin-revoke","audit-recent","emergency-resume-request","member-list","member-create","member-edit","member-status","blog-unpublish","blog-republish","blog-edit","blog-image-cleanup"]);
     if(adminCommands.has(command)&&!isAdministratorInteraction(interaction,env)) return json({type:4,data:{content:"管理者専用機能です。",flags:64}});
     if(command==="recovery-task-approve") return startBlogApprovalOtp(env,interaction,ctx,"admin_recovery_task_approve",{taskId:value("task-id")});
     if(command==="proxy-admin-grant") {
@@ -455,7 +458,11 @@ async function handleDiscordInteraction(request, env, ctx) {
         if(taskPermissionCommands.has(command)&&!isAdministratorInteraction(interaction,env)&&!(await hasRecoveryProxyPermissionWorker(env,user.id,"recovery:tasks"))) throw new Error("管理者または復旧タスク管理の代理権限が必要です。");
 
 
-        if(command==="blog-image-cleanup"){
+        if(command==="panel"){
+          const summary=await getAdminPanelSummaryWorker(env,user.id,"panel.open");
+          const payload=buildAdminPanelMessage(summary);
+          await editOriginalInteraction(env,interaction,payload.content,payload.components);
+        } else if(command==="blog-image-cleanup"){
           const scan=await previewBlogImageCleanupWorker(env);
           const sample=scan.candidates.slice(0,10).map(asset=>asset.publicId+" ("+new Date(asset.createdAt).toLocaleDateString("ja-JP")+")").join("\n");
           content="🧹 Cloudinary画像クリーンアップ（確認のみ）\n対象年齢: 7日以上\nスキャン: "+scan.scanned+"件\n孤立候補: "+scan.candidates.length+"件\n"+(scan.truncated?"⚠️ 取得上限に達したため、未スキャンの画像があります。\n":"")+(sample?"候補例:\n"+sample+"\n":"")+"\n削除する場合は execute:true を指定してください。OTP確認後、1回につき最大50枚まで削除します。";
@@ -596,6 +603,42 @@ async function handleDiscordInteraction(request, env, ctx) {
 
   if (interaction.type === 3 && typeof interaction.data?.custom_id === "string") {
     const customId = interaction.data.custom_id;
+    if (customId.startsWith("panel:")) {
+      if (!isAdministratorInteraction(interaction, env)) {
+        return json({ type: 4, data: { content: "管理者専用機能です。", flags: 64 } });
+      }
+      if (!ctx?.waitUntil || !interaction.application_id || !interaction.token) {
+        return json({ type: 4, data: { content: "この操作を安全に処理できる実行環境がありません。", flags: 64 } });
+      }
+      const task = (async () => {
+        try {
+          let payload;
+          if (customId === "panel:home" || customId === "panel:refresh") {
+            const summary = await getAdminPanelSummaryWorker(env, interaction.member?.user?.id || interaction.user?.id,
+              customId === "panel:refresh" ? "panel.refresh" : "panel.open");
+            payload = buildAdminPanelMessage(summary);
+          } else if (customId === "panel:pending" || customId.startsWith("panel:pending:")) {
+            const page = parsePanelPage(customId);
+            if (page === null) throw new Error("一覧ページの指定が不正です。");
+            payload = buildPendingPanelMessage(await listPendingBlogsForPanelWorker(env, page));
+          } else if (customId === "panel:health") {
+            const [database, discord] = await Promise.all([
+              checkDatabase(env).then(() => true).catch(() => false),
+              checkDiscordBotHealth(env)
+            ]);
+            payload = buildPanelHealthMessage({ worker: true, database, discord });
+          } else {
+            throw new Error("管理パネルの操作が不正です。");
+          }
+          await editOriginalInteraction(env, interaction, payload.content, payload.components);
+        } catch (error) {
+          await editOriginalInteraction(env, interaction, "管理パネルを更新できませんでした。\\n" +
+            String(error?.message || "設定またはデータベースを確認してください。").slice(0, 1200), []);
+        }
+      })();
+      ctx.waitUntil(task);
+      return json({ type: 6 });
+    }
     if (customId.startsWith("emergency:release:")) {
       if (!isAdministratorInteraction(interaction, env)) return json({ type: 4, data: { content: "管理者専用機能です。", flags: 64 } });
       const parts=customId.split(":");
