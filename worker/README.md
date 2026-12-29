@@ -27,7 +27,7 @@ tests pass.
 - Cron-based approval expiry/reminders and hourly emergency-stop reminders, with audit events and Discord notifications.
 - Website member administration: private member listing (including inactive profiles), create/edit/publication status changes with OTP, HTTPS-only X/YouTube URL host allowlists, emergency-stop enforcement, and audit records.
 - Admin blog moderation: OTP-protected unpublish, edit-for-reapproval, and republish requests. Revisions are versioned, reapproval uses the review outbox, and authors receive DM notices.
-- Cloudinary orphan-image cleanup with a read-only preview, seven-day minimum age, preservation of every database-referenced image, and OTP-protected deletion batches capped at 50 assets.
+- Cloudinary orphan-image cleanup with a read-only preview, seven-day minimum age, preservation of every database-referenced image, a final database-reference recheck immediately before each deletion, audit counts for deleted/failed/skipped-referenced assets, and OTP-protected deletion batches capped at 50 assets. The final recheck narrows (but cannot eliminate) the race between the database check and Cloudinary's external deletion.
 - Database health check and unit tests for signatures, API routes,
   authorization, storage validation, OTP, and scheduled handlers.
 
