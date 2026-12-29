@@ -152,16 +152,15 @@ test("recovery task testing requires an independent third party", async () => {
   const { assertIndependentRecoveryTester } = await import("../src/database.js");
   const task = {
     created_by_discord_id: "123456789012345678",
-    completed_by_discord_id: "123456789012345679"
+    completed_by_discord_id: "123456789012345679",
+    assignees: ["123456789012345681"]
   };
-  assert.throws(
-    () => assertIndependentRecoveryTester(task, "123456789012345678"),
-    /タスク作成者・完了報告者本人はテストできません/
-  );
-  assert.throws(
-    () => assertIndependentRecoveryTester(task, "123456789012345679"),
-    /タスク作成者・完了報告者本人はテストできません/
-  );
+  for (const actorId of [task.created_by_discord_id, task.completed_by_discord_id, ...task.assignees]) {
+    assert.throws(
+      () => assertIndependentRecoveryTester(task, actorId),
+      /タスク作成者・担当者・完了報告者本人はテストできません/
+    );
+  }
   assert.doesNotThrow(() => assertIndependentRecoveryTester(task, "123456789012345680"));
 });
 
