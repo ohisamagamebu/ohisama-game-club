@@ -1261,8 +1261,8 @@ export async function getAdminPanelSummaryWorker(env, actorId, action = "panel.o
     }
     await tx.sql.exec`
       INSERT INTO audit_logs(actor_discord_id, action, target_type, target_id, after_state, success)
-      VALUES (\${actorId}, \${action}, 'admin_panel', 'admin_panel',
-        \${JSON.stringify({ pending: Number(counts[0]?.pending || 0), published: Number(counts[0]?.published || 0) })}::jsonb, true)
+      VALUES (${actorId}, ${action}, 'admin_panel', 'admin_panel',
+        ${JSON.stringify({ pending: Number(counts[0]?.pending || 0), published: Number(counts[0]?.published || 0) })}::jsonb, true)
     `;
     return {
       pending: Number(counts[0]?.pending || 0),
@@ -1286,7 +1286,7 @@ export async function listPendingBlogsForPanelWorker(env, page = 0) {
     FROM blog_posts
     WHERE status = 'pending'
     ORDER BY created_at ASC, id ASC
-    LIMIT 10 OFFSET \${current * 10}
+    LIMIT 10 OFFSET ${current * 10}
   `.collect();
   return { total, pages, page: current, posts };
 }
