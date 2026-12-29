@@ -28,7 +28,6 @@ test("every legacy slash command is routed or explicitly accounted for", () => {
     ["backup-list", "Backup history is managed through GitHub Actions artifacts."],
     ["backup-verify", "Verification is performed by scripts/prisma-backup.mjs verify."],
     ["backup-restore-preview", "Restore preview is documented in docs/PRISMA_POSTGRES_RECOVERY.md."],
-    ["panel", "No equivalent interactive panel is implemented in the Worker migration."]
   ]);
 
   const unaccounted = legacyCommands.filter((name) => !routed.has(name) && !documentedAlternatives.has(name));
@@ -37,5 +36,5 @@ test("every legacy slash command is routed or explicitly accounted for", () => {
   assert.deepEqual(unexpectedlyRouted, [], "review documented exceptions when implementing a replacement");
 
   const directlyHandled = legacyCommands.filter((name) => routed.has(name));
-  assert.equal(directlyHandled.length, 36, "review direct Worker command coverage when the registry changes");
+  assert.equal(directlyHandled.length, 37, "review direct Worker command coverage when the registry changes");
 });
