@@ -971,25 +971,31 @@ export async function assignRecoveryTaskWorker(env, input) {
   });
 }
 
-export async function listRecoveryTasksWorker(env, limit = 10) {
+export async function listRecoveryTasksWorker(env, limit = 10, actorId = null) {
   const safe = Math.max(1, Math.min(15, Number(limit) || 10));
+  if (actorId !== null) assertDiscordId(String(actorId));
   return database(env).sql`
     SELECT id,title,status,severity,assignees,due_at,incident_id,progress_note,
            created_by_discord_id,completed_by_discord_id,tested_by_discord_id,
            final_approved_by_discord_id,updated_at
     FROM development_tasks
+    WHERE (${actorId}::text IS NULL OR assignees @> jsonb_build_array(${actorId}::text))
     ORDER BY CASE status WHEN 'approved' THEN 2 WHEN 'verified' THEN 1 ELSE 0 END,
       due_at ASC NULLS LAST,created_at DESC
     LIMIT ${safe}
   `.collect();
 }
 
-export async function listRecoveryTaskHistoryWorker(env, taskId, limit = 20) {
+export async function listRecoveryTaskHistoryWorker(env, taskId, limit = 20, actorId = null) {
   assertTaskId(taskId);
+  if (actorId !== null) assertDiscordId(String(actorId));
   const safe = Math.max(1, Math.min(20, Number(limit) || 20));
   const db = database(env);
-  const tasks = await db.sql`SELECT id,title FROM development_tasks WHERE id=${taskId}::uuid`.collect();
+  const tasks = await db.sql`SELECT id,title,assignees FROM development_tasks WHERE id=${taskId}::uuid`.collect();
   if (!tasks[0]) throw new Error("復旧タスクが見つかりません。");
+  if (actorId !== null && (!Array.isArray(tasks[0].assignees) || !tasks[0].assignees.includes(actorId))) {
+    throw new Error("担当タスクの履歴のみ確認できます。");
+  }
   const history = await db.sql`
     SELECT id,previous_assignees,new_assignees,actor_discord_id,event_type,created_at
     FROM recovery_task_assignment_history
