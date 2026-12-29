@@ -431,7 +431,7 @@ async function handleDiscordInteraction(request, env, ctx) {
     const options=Array.isArray(interaction.data.options)?interaction.data.options:[];
     const value=name=>options.find(option=>option.name===name)?.value;
     const userValue=name=>{const id=value(name);return id?(interaction.data.resolved?.users?.[id]?.id||id):null;};
-    const adminCommands=new Set(["panel","incident-create","incident-update","recovery-report","recovery-task-create","recovery-task-assign","recovery-task-approve","emergency-stop","emergency-status","proxy-admin-grant","proxy-admin-list","proxy-admin-revoke","audit-recent","emergency-resume-request","member-list","member-create","member-edit","member-status","blog-unpublish","blog-republish","blog-edit","blog-image-cleanup"]);
+    const adminCommands=new Set(["panel","incident-create","incident-update","incident-list","recovery-report","recovery-task-create","recovery-task-assign","recovery-task-approve","emergency-stop","emergency-status","proxy-admin-grant","proxy-admin-list","proxy-admin-revoke","audit-recent","emergency-resume-request","member-list","member-create","member-edit","member-status","blog-unpublish","blog-republish","blog-edit","blog-image-cleanup"]);
     if(adminCommands.has(command)&&!isAdministratorInteraction(interaction,env)) return json({type:4,data:{content:"管理者専用機能です。",flags:64}});
     if(command==="recovery-task-approve") return startBlogApprovalOtp(env,interaction,ctx,"admin_recovery_task_approve",{taskId:value("task-id")});
     if(command==="proxy-admin-grant") {
