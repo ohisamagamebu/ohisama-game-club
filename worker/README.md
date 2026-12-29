@@ -39,6 +39,24 @@ routes can return real records. The review outbox provides at-least-once
 delivery: a crash after Discord accepts a message but before the database
 records success can result in a duplicate review message after the lease expires.
 
+## Registering Worker-compatible Discord commands
+
+The legacy `npm run register` command publishes the complete Gateway command
+registry and must **not** be used for the Worker cutover: it includes
+`/blog-submit` and four backup commands that have no Worker interaction
+route. For the Worker test Guild, use the dedicated filtered registrar from
+the `bot/` directory after setting only `DISCORD_TOKEN`,
+`DISCORD_APPLICATION_ID`, and `DISCORD_GUILD_ID`:
+
+```sh
+npm run register:worker
+```
+
+It publishes exactly the 37 commands with Worker routes and refuses to run if
+the expected count changes. This replaces the Guild's command set, so run it
+only against a test Guild until the owner explicitly approves production
+registration. Do not run `npm run register` for a Worker deployment.
+
 ## Legacy command parity and cutover gate
 
 The Cloudflare Worker implements the new draft workflow (`/blog-draft`, image add/replace/remove, and `/blog-submit-draft`) and a migrated `/panel`. The remaining legacy command differences are:
