@@ -856,11 +856,11 @@ export function getWorkerConfigurationStatus(env = {}) {
   return {
     discordPublicKey: typeof env.DISCORD_PUBLIC_KEY === "string" && /^[0-9a-f]{64}$/i.test(env.DISCORD_PUBLIC_KEY),
     discordBotToken: typeof env.DISCORD_BOT_TOKEN === "string" && env.DISCORD_BOT_TOKEN.length > 0,
-    adminReviewChannel: typeof env.ADMIN_REVIEW_CHANNEL_ID === "string" && /^\\d{5,25}$/.test(env.ADMIN_REVIEW_CHANNEL_ID),
+    adminReviewChannel: typeof env.ADMIN_REVIEW_CHANNEL_ID === "string" && /^\d{5,25}$/.test(env.ADMIN_REVIEW_CHANNEL_ID),
     database: typeof env.DATABASE_URL === "string" && env.DATABASE_URL.length > 0,
     otpPepper: typeof env.OTP_PEPPER === "string" && env.OTP_PEPPER.length >= 32,
     cloudinaryCloudName: typeof env.CLOUDINARY_CLOUD_NAME === "string" && /^[a-zA-Z0-9_-]{1,100}$/.test(env.CLOUDINARY_CLOUD_NAME),
-    cloudinaryApiKey: typeof env.CLOUDINARY_API_KEY === "string" && /^\\d{1,30}$/.test(env.CLOUDINARY_API_KEY),
+    cloudinaryApiKey: typeof env.CLOUDINARY_API_KEY === "string" && /^\d{1,30}$/.test(env.CLOUDINARY_API_KEY),
     cloudinaryApiSecret: typeof env.CLOUDINARY_API_SECRET === "string" && env.CLOUDINARY_API_SECRET.length > 0
   };
 }
