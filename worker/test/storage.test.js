@@ -161,3 +161,59 @@ test("Cloudinary image adapter stops a stream that exceeds Discord's declared si
   );
   assert.equal(uploadRequested, false);
 });
+
+test("Cloudinary image deletion signs the exact public ID and confirms provider success", async () => {
+  let request;
+  const env = {
+    ...cloudinaryEnv,
+    IMAGE_FETCH: async (url, options) => {
+      request = { url: String(url), options };
+      return Response.json({ result: "ok" });
+    }
+  };
+  const { deleteCloudinaryImage } = await import("../src/storage.js");
+  const deleted = await deleteCloudinaryImage(env, "ohisama-blog/post/01-image");
+  assert.equal(deleted, true);
+  assert.equal(request.url, "https://api.cloudinary.com/v1_1/demo/image/destroy");
+  assert.equal(request.options.method, "POST");
+  assert.equal(request.options.body.get("public_id"), "ohisama-blog/post/01-image");
+  assert.equal(request.options.body.get("api_key"), cloudinaryEnv.CLOUDINARY_API_KEY);
+  assert.ok(request.options.body.get("signature"));
+});
+
+test("Cloudinary image deletion rejects identifiers outside the managed prefix without network access", async () => {
+  let requested = false;
+  const env = {
+    ...cloudinaryEnv,
+    IMAGE_FETCH: async () => {
+      requested = true;
+      return Response.json({ result: "ok" });
+    }
+  };
+  const { deleteCloudinaryImage } = await import("../src/storage.js");
+  assert.equal(await deleteCloudinaryImage(env, "other-folder/image"), false);
+  assert.equal(requested, false);
+});
+
+test("Cloudinary orphan scan stops at its page safety limit and reports truncation", async () => {
+  const requestedUrls = [];
+  const env = {
+    ...cloudinaryEnv,
+    IMAGE_FETCH: async url => {
+      const parsed = new URL(url);
+      requestedUrls.push(parsed);
+      const page = requestedUrls.length;
+      return Response.json({
+        resources: [],
+        next_cursor: page < 6 ? `cursor-${page}` : undefined
+      });
+    }
+  };
+  const result = await listOrphanedCloudinaryImages(env, [], 7);
+  assert.equal(result.pages, 5);
+  assert.equal(result.truncated, true);
+  assert.equal(requestedUrls.length, 5);
+  assert.equal(requestedUrls[0].searchParams.has("next_cursor"), false);
+  assert.equal(requestedUrls[1].searchParams.get("next_cursor"), "cursor-1");
+});
+
