@@ -218,3 +218,10 @@ Repository Settings → Secrets and variables → Actions で登録する。値�
 - 両ステップを既存のWorker CIと同じ `npm install` に変更し、lockfile未作成の現状でもWorkflowが依存関係をインストールできるようにした。
 - これはWorkflow定義の静的修正であり、実際のWorkflow実行・DB接続・migrationの成功を確認したものではない。将来lockfileをリポジトリ管理する場合は、両ディレクトリのlockfileを生成・コミットしたうえで `npm ci` に戻し、依存解決を固定することを推奨する。
 - 非本番DB専用のSecretと接続先確認、手動実行時の `TEST DATABASE` 入力は引き続き必須。本番DBを指定してはならない。
+
+### 25.1 Smoke Test Workflowの変更検知と起動条件
+
+- `prisma-postgres-smoke.yml` は `workflow_dispatch` 専用のため、Draft PRのfeature branchにファイルが存在するだけでは、GitHub Actions上で手動実行可能になったことを意味しない。手動実行可能にするにはWorkflowをdefault branchへ反映する必要がある。
+- Workflowの変更自体が通常CIで検証されるよう、`bot-ci.yml` と `worker-ci.yml` のpush/pull_request path filtersへ `.github/workflows/prisma-postgres-smoke.yml` を追加した。これにより同Workflowを変更したPRではBot側・Worker側の既存チェックが起動する。
+- これはCI起動条件の静的更新。PRの実行結果はまだ確認できておらず、Workflow YAMLの専用lintや実DB Smoke Testが成功したという意味ではない。
+- `prisma-postgres-backup.yml` も `workflow_dispatch` とscheduleによる運用であり、default branchへの反映・Secrets登録・成功した実行とArtifact確認が揃うまで有効なバックアップ運用として扱わない。
