@@ -41,9 +41,9 @@ records success can result in a duplicate review message after the lease expires
 
 ## Legacy command parity and cutover gate
 
-The Cloudflare Worker currently implements the new draft workflow (`/blog-draft`, image add/replace/remove, and `/blog-submit-draft`). It does **not** yet provide direct equivalents for these legacy Gateway commands:
+The Cloudflare Worker implements the new draft workflow (`/blog-draft`, image add/replace/remove, and `/blog-submit-draft`) and a migrated `/panel`. The remaining legacy command differences are:
 - `/blog-submit`: use the draft workflow instead; the old single-command submission flow is not available.
-- `/panel`: migrated to the Worker with pending/published counts, emergency-stop status, refresh, a pending-blog list paginated at 10 posts per page, and a health view for Worker response, Discord Bot API, and database connectivity. The Worker view intentionally does not claim Gateway connectivity or process uptime. CI tests cover panel rendering, pagination boundaries, and health display; live database/Discord health still requires configured production secrets.
+- `/panel`: implemented in the Worker with pending/published counts, emergency-stop status, refresh, a pending-blog list paginated at 10 posts per page, and a health view for Worker response, Discord Bot API, and database connectivity. The Worker view intentionally does not claim Gateway connectivity or process uptime. CI tests cover panel rendering, pagination boundaries, and health display; live database/Discord health still requires configured non-production secrets and a registered-command/deployed-route check.
 - `/backup-run`, `/backup-list`, `/backup-verify`, `/backup-restore-preview`: backup creation, artifact verification, and restore procedures are handled by repository GitHub Actions and the documented recovery runbook, not by Discord Worker commands.
 
 Do not switch the production Discord Interactions Endpoint or retire the Gateway bot until the owner explicitly accepts these workflow changes or equivalent Worker functionality is implemented and tested. CI success alone does not establish command-level feature parity.
