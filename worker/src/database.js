@@ -1082,6 +1082,12 @@ export async function testRecoveryTaskWorker(env, input) {
   });
 }
 
+export function assertIndependentRecoveryApprover(task, actorId) {
+  if ([task?.created_by_discord_id, task?.completed_by_discord_id, task?.tested_by_discord_id].includes(actorId)) {
+    throw new Error("作成者・作業完了者・テスト担当者は最終承認できません。別の管理者が承認してください。");
+  }
+}
+
 export async function approveRecoveryTaskWorker(env, input) {
   const taskId=String(input?.taskId||""), actorId=String(input?.actorId||"");
   assertTaskId(taskId); assertDiscordId(actorId);
@@ -1099,9 +1105,7 @@ export async function approveRecoveryTaskWorker(env, input) {
       !task.root_cause || !task.impact || !task.stopped_at || !task.recovered_at || !task.prevention)) {
       throw new Error("関連障害の原因・影響・停止/復旧時刻・再発防止策を記録し、障害状態を監視中または解決済みにしてから最終承認してください。");
     }
-    if([task.created_by_discord_id,task.completed_by_discord_id,task.tested_by_discord_id].includes(actorId)) {
-      throw new Error("作成者・作業完了者・テスト担当者は最終承認できません。別の管理者が承認してください。");
-    }
+    assertIndependentRecoveryApprover(task, actorId);
     const approved=await tx.sql`
       UPDATE development_tasks SET status='approved',final_approved_by_discord_id=${actorId},
         final_approved_at=NOW(),updated_at=NOW()
