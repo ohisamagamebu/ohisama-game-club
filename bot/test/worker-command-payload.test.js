@@ -29,3 +29,9 @@ test("Worker registrar refuses unexpected command registry changes", () => {
   assert.throws(() => buildWorkerCommandPayload(legacyNames.slice(0, -1)), /Expected 37/);
   assert.throws(() => buildWorkerCommandPayload(null), /array/);
 });
+
+test("Worker registrar refuses duplicate or unnamed commands before Guild overwrite", () => {
+  const duplicate = [...legacyNames.slice(0, -1), legacyNames[0]].map(name => ({ name }));
+  assert.throws(() => buildWorkerCommandPayload(duplicate), /Duplicate command names/);
+  assert.throws(() => buildWorkerCommandPayload([...legacyNames.slice(0, -1), ""].map(name => ({ name }))), /non-empty name/);
+});
