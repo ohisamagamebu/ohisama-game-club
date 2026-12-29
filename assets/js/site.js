@@ -138,7 +138,7 @@
 
     if (page==='news-detail') {
       const id = new URLSearchParams(location.search).get('id');
-      const n = news.find(x=>x.id===id) || news[0];
+      const n = id ? news.find(x=>x.id===id) : null;
       const article = document.getElementById('news-article');
       if (article && n) article.innerHTML = `<div class="article-head"><span class="news-tag">${esc(n.category || categoryLabel(n.categoryKey))}</span><time>${dateFmt(n.date)}</time><h1>${esc(n.title)}</h1><p>${esc(n.summary)}</p></div><div class="article-art">${esc(n.visual || '☀️')}</div><div class="article-body">${(n.body||[]).map(p=>`<p>${esc(p)}</p>`).join('')}</div><a class="btn btn-outline" href="${url('news/')}">← NEWS一覧へ戻る</a>`;
       else if(article) article.innerHTML='<p class="empty-state">記事が見つかりませんでした。</p><a href="'+url('news/')+'">NEWS一覧へ</a>';
