@@ -1941,15 +1941,16 @@ export async function recordBlogImageCleanupWorker(env, input) {
   const candidates=Math.max(0,Number(input?.candidates)||0);
   const deleted=Math.max(0,Number(input?.deleted)||0);
   const failed=Math.max(0,Number(input?.failed)||0);
+  const skippedReferenced=Math.max(0,Number(input?.skippedReferenced)||0);
   const truncated=input?.truncated===true;
   const db=database(env);
   await db.sql`
     INSERT INTO audit_logs(actor_discord_id,action,target_type,target_id,after_state,success,detail)
     VALUES (${actorId},'blog.image_cleanup','cloudinary','ohisama-blog',
-      ${JSON.stringify({scanned,candidates,deleted,failed,truncated,minimumAgeDays:7})}::jsonb,
+      ${JSON.stringify({scanned,candidates,deleted,failed,skippedReferenced,truncated,minimumAgeDays:7})}::jsonb,
       ${failed===0},'Cloudinary orphan image cleanup')
   `;
-  return {scanned,candidates,deleted,failed,truncated};
+  return {scanned,candidates,deleted,failed,skippedReferenced,truncated};
 }
 
 export async function previewBlogImageCleanupWorker(env) {
