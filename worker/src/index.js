@@ -127,7 +127,7 @@ async function readLimitedBody(request) {
       if (done) break;
       total += value.byteLength;
       if (total > MAX_INTERACTION_BODY_BYTES) {
-        await reader.cancel();
+        await reader.cancel().catch(() => {});
         return null;
       }
       chunks.push(value);
