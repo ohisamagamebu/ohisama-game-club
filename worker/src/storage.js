@@ -61,14 +61,42 @@ export async function uploadDiscordImage(env, attachment, postId, position) {
   const fetcher = typeof env.IMAGE_FETCH === "function" ? env.IMAGE_FETCH : fetch;
   const response = await fetcher(sourceUrl.toString(), { redirect: "error", signal: AbortSignal.timeout(15000) });
   if (!response.ok || !response.body) throw new Error("Discordから画像を取得できませんでした。");
-  const declaredLength = Number(response.headers.get("content-length"));
-  if (Number.isFinite(declaredLength) && declaredLength > MAX_IMAGE_BYTES) {
-    await response.body.cancel();
-    throw new Error("写真は1枚8MB以内にしてください。");
+  const lengthHeader = response.headers.get("content-length");
+  const declaredLength = lengthHeader === null ? null : Number(lengthHeader);
+  if (declaredLength !== null &&
+      (!Number.isSafeInteger(declaredLength) || declaredLength < 0 || declaredLength > MAX_IMAGE_BYTES || declaredLength !== size)) {
+    await response.body.cancel().catch(() => {});
+    throw new Error(declaredLength > MAX_IMAGE_BYTES
+      ? "写真は1枚8MB以内にしてください。"
+      : "画像サイズが不正です。");
   }
-  const bytes = new Uint8Array(await response.arrayBuffer());
-  if (bytes.length < 1 || bytes.length > MAX_IMAGE_BYTES || bytes.length !== size) {
-    throw new Error("画像サイズが不正です。");
+
+  // Do not trust Content-Length: stream the body and enforce the cap while reading.
+  const reader = response.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_IMAGE_BYTES || total > size) {
+        await reader.cancel();
+        throw new Error(total > MAX_IMAGE_BYTES
+          ? "写真は1枚8MB以内にしてください。"
+          : "画像サイズが不正です。");
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  if (total < 1 || total !== size) throw new Error("画像サイズが不正です。");
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
   }
   if (!matchesImageType(bytes, contentType)) throw new Error("画像の実データとファイル形式が一致しません。");
 
