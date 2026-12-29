@@ -1242,6 +1242,55 @@ const RECOVERY_PROXY_PERMISSIONS = {
   both: ["recovery:progress","recovery:tasks"]
 };
 
+export async function getAdminPanelSummaryWorker(env, actorId, action = "panel.open") {
+  assertDiscordId(String(actorId || ""));
+  const db = database(env);
+  return db.transaction(async tx => {
+    const counts = await tx.sql`
+      SELECT
+        COUNT(*) FILTER (WHERE status = 'pending')::int AS pending,
+        COUNT(*) FILTER (WHERE status = 'published' AND published_at <= NOW())::int AS published
+      FROM blog_posts
+    `.collect();
+    const settings = await tx.sql`
+      SELECT value FROM system_settings WHERE key = 'emergency_stop'
+    `.collect();
+    const stop = settings[0]?.value;
+    if (!stop || typeof stop !== "object" || typeof stop.enabled !== "boolean") {
+      throw new Error("緊急停止設定を確認できないため、管理パネルを表示できません。");
+    }
+    await tx.sql.exec`
+      INSERT INTO audit_logs(actor_discord_id, action, target_type, target_id, after_state, success)
+      VALUES (\${actorId}, \${action}, 'admin_panel', 'admin_panel',
+        \${JSON.stringify({ pending: Number(counts[0]?.pending || 0), published: Number(counts[0]?.published || 0) })}::jsonb, true)
+    `;
+    return {
+      pending: Number(counts[0]?.pending || 0),
+      published: Number(counts[0]?.published || 0),
+      emergencyStop: stop.enabled === true
+    };
+  });
+}
+
+export async function listPendingBlogsForPanelWorker(env, page = 0) {
+  const safePage = Math.max(0, Math.min(100000, Number.isSafeInteger(Number(page)) ? Number(page) : 0));
+  const db = database(env);
+  const counts = await db.sql`
+    SELECT COUNT(*)::int AS total FROM blog_posts WHERE status = 'pending'
+  `.collect();
+  const total = Number(counts[0]?.total || 0);
+  const pages = Math.max(1, Math.ceil(total / 10));
+  const current = Math.min(safePage, pages - 1);
+  const posts = await db.sql`
+    SELECT id, title, author_name AS author
+    FROM blog_posts
+    WHERE status = 'pending'
+    ORDER BY created_at ASC, id ASC
+    LIMIT 10 OFFSET \${current * 10}
+  `.collect();
+  return { total, pages, page: current, posts };
+}
+
 export async function getEmergencyStateWorker(env) {
   const rows=await database(env).sql`SELECT value FROM system_settings WHERE key='emergency_stop'`.collect();
   return rows[0]?.value || {enabled:false};
