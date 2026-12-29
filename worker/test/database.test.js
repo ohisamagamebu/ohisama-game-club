@@ -208,6 +208,16 @@ test("emergency stop and recovery progress validate actor and required text befo
   await assert.rejects(updateRecoveryProgressWorker({}, "123456789012345678", ""), /復旧進捗を1〜1,000文字/);
 });
 
+test("delegated recovery task listings validate the delegated identity before database access", async () => {
+  const { listRecoveryTasksWorker, listRecoveryTaskHistoryWorker } = await import("../src/database.js");
+  await assert.rejects(listRecoveryTasksWorker({}, 10, "bad-id"), /Discordユーザーを確認できません/);
+  await assert.rejects(
+    listRecoveryTaskHistoryWorker({}, "00000000-0000-4000-8000-000000000001", 20, "bad-id"),
+    /Discordユーザーを確認できません/
+  );
+});
+
+
 test("delegated recovery permissions validate scope, duration and identities before database access", async () => {
   const { grantRecoveryProxyWorker, revokeRecoveryProxyWorker } = await import("../src/database.js");
   await assert.rejects(grantRecoveryProxyWorker({}, {
