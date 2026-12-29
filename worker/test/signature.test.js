@@ -106,6 +106,23 @@ test("oversized Discord interaction payload is rejected before signature work", 
 });
 
 
+test("oversized streaming interaction is rejected even if stream cancellation rejects", async () => {
+  const stream = new ReadableStream({
+    start(controller) {
+      controller.enqueue(new Uint8Array(1024 * 1024 + 1));
+    },
+    cancel() {
+      return Promise.reject(new Error("cancel failed"));
+    }
+  });
+  const response = await worker.fetch(new Request("https://worker.example/discord/interactions", {
+    method: "POST",
+    body: stream,
+    duplex: "half"
+  }), { DISCORD_PUBLIC_KEY: "0".repeat(64) });
+  assert.equal(response.status, 413);
+});
+
 test("daily blog view endpoint rejects malformed visitor tokens", async () => {
   const response = await worker.fetch(new Request("https://worker.example/api/blogs/example-post/view", {
     method: "POST",
