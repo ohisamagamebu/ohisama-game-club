@@ -265,3 +265,12 @@ Repository Settings → Secrets and variables → Actions で登録する。値�
 - 4 WorkflowのJobはすべて `completed / success`。主要ステップもすべて成功した。
 - これらはCI内のコンテナ・テストDB・S3互換テスト環境による検証であり、本番Prisma Postgres・Discord Guild・Cloudinaryへの接続、実機試験、本番バックアップ運用や公開を証明しない。
 - PR #2はDraft・未マージのまま。本番移行・Discord Endpoint変更・DB本番migration・公開は実施していない。
+
+## 25.5 Discordレビュー通知Outboxの再試行・重複配信リスク監査（2026-12-30）
+
+- `worker/src/database.js` の `claimBlogReviewNotifications` は `FOR UPDATE SKIP LOCKED` で複数実行の同時claimを避け、処理中leaseを10分に設定する。lease期限切れの行は再claimされる。
+- `retryBlogReviewNotification` は失敗時に常に5分後の `pending` へ戻し、試行回数による上限・dead-letter状態・最大経過時間を設けていない。Discord側の恒久的な権限不足・チャンネル削除・無効なBot設定などでも再試行が継続し得る。
+- Discordへの送信成功後、DBの `completeBlogReviewNotification` より前にWorkerが停止した場合、10分後のlease切れで同じレビュー通知が再送される可能性がある。Discordメッセージ送信とDB更新を単一トランザクションにできないため、現状はexactly-once配信ではなくat-least-once相当として扱う。
+- 現行のclaim/complete/retry更新は `post_id` をキーにしており、claim時のattempt番号やlease tokenをcomplete/retry時に照合していない。古い実行が遅れて完了・失敗報告した場合、新しいleaseの状態を上書きする競合余地がある。
+- 本番運用前に、最大試行回数・指数バックオフ・dead-letter状態・管理者への失敗通知/再投入手順を設けること。さらにclaimごとのlease tokenまたは世代番号を発行し、complete/retryを現在のtoken一致時だけ許可する設計が望ましい。
+- 変更はOutboxの既存データ・migration・再投入運用に影響するため、この監査ではコードやDBスキーマを変更していない。上記は本番GO前の未解決事項として扱い、非本番DBで並行処理・lease期限切れ・送信後クラッシュ・dead-letterからの再投入を検証する。
