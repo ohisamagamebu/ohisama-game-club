@@ -308,4 +308,4 @@ Repository Settings → Secrets and variables → Actions で登録する。値�
 - Bot Tokenを使う共通 `discordRequest` に15秒のAbortSignal timeoutを追加。Discord API側の応答停滞でWorker処理が長時間待ち続けることを防ぐ。
 - Discord API fetchの初期化でAbortSignalを渡す回帰テストを追加。
 - これはHTTP呼び出しの待機時間を制限する対策であり、送信結果が不明なタイムアウト時の再送による重複投稿を解消するものではない。通知Outboxのlease/idempotency課題は別途残る。
-- 最新コード変更commit `b616b4e45485d09a52346b6f00af8d41afec9193` のCI実行結果は未確認。成功を確認するまで未検証として扱う。
+- CI検証済み：コード変更commit `b616b4e45485d09a52346b6f00af8d41afec9193` のCloudflare Worker CI（push run ID `52718770042`）が `success`。`npm install`、`npm run check`、smokeスクリプト構文チェック、`npm test` がすべて成功。実Discord APIの疎通・本番環境の検証は別途必要。
