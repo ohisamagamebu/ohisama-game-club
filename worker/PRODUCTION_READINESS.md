@@ -274,3 +274,15 @@ Repository Settings → Secrets and variables → Actions で登録する。値�
 - 現行のclaim/complete/retry更新は `post_id` をキーにしており、claim時のattempt番号やlease tokenをcomplete/retry時に照合していない。古い実行が遅れて完了・失敗報告した場合、新しいleaseの状態を上書きする競合余地がある。
 - 本番運用前に、最大試行回数・指数バックオフ・dead-letter状態・管理者への失敗通知/再投入手順を設けること。さらにclaimごとのlease tokenまたは世代番号を発行し、complete/retryを現在のtoken一致時だけ許可する設計が望ましい。
 - 変更はOutboxの既存データ・migration・再投入運用に影響するため、この監査ではコードやDBスキーマを変更していない。上記は本番GO前の未解決事項として扱い、非本番DBで並行処理・lease期限切れ・送信後クラッシュ・dead-letterからの再投入を検証する。
+
+### 25.6 Outbox改善の実装境界・migration設計メモ
+
+- migration runnerは連番SQLファイルを名前順に適用し、適用済みファイルのSHA-256 checksumを保存して改変を拒否する。したがって既存の `017_blog_review_notification_outbox.sql` を編集してはならず、改善は新しい `018_*.sql` として追加する必要がある。
+- 既存Outboxのstatus CHECK制約は `pending / processing / sent` の3値に限定されている。dead-letterを導入する場合は、新migrationで制約を安全に置き換え、既存行を保持したまま `dead_letter` を許可する。既存データに対する初期値・変換は不要か、必要かを実DBの状態確認後に決める。
+- claim時にランダムなlease token（UUID）を発行し、返却値に含める。complete/retryは `post_id + status='processing' + lease_token` が一致する場合だけ更新し、更新件数を返して古い実行によるstale updateを検出する。再claim時はtokenを必ず更新し、期限切れ前の古いtokenを無効化する。
+- 試行回数の上限は初期案として8回とし、claim回数をattemptsに記録する。失敗時はattemptsに応じた指数バックオフ（例：1, 2, 4, 8, 16, 32, 60分で上限60分）を適用し、上限到達時は `dead_letter` に遷移してleaseを解除する。設定値は本番投入前に運用担当者が確認し、無限再試行には戻さない。
+- dead-letterは自動で消去しない。管理者が原因を確認した後、監査ログ付きの明示的な再投入操作で `pending` に戻し、attempts・last_error・再投入者・再投入時刻を記録する。権限不足やチャンネル設定不備など恒久エラーを検知できるよう、dead-letter遷移時に管理者向け通知を発行する。通知自体が失敗した場合の観測手段も別途必要。
+- Discord送信成功後、DB完了更新前にWorkerが停止するケースは外部APIとDBをまたぐため完全なexactly-onceを保証できない。lease tokenは古い実行のDB状態破壊を防ぐが、Discord側の二重送信そのものを排除しない。通知本文に安定した通知IDを含めるなど、重複を識別できる運用も検討する。
+- 必須の非本番DBテスト：同時claimで重複取得しないこと、期限切れleaseの再claimとtoken更新、旧tokenによるcomplete/retry拒否、指数バックオフの境界、最大試行回数到達時のdead-letter化、dead-letterの手動再投入と監査記録、送信後クラッシュを模した再送ケース、Discord恒久エラー時の管理者通知。
+- 互換性のため、Workerコードとmigrationは同一PR内で変更し、migration適用前の新Workerデプロイ・migration適用後の旧Worker稼働のどちらも安全かを確認する。ローリング切替が安全でない場合は、停止時間を含む明示的な運用手順を定義する。
+- 本項は実装前の設計整理のみ。migration・Workerコード・実DBは変更していない。非本番DBの並行テストとロールバック確認が完了するまでは本番GO条件を満たさない。
