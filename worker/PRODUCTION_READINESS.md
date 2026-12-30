@@ -302,4 +302,4 @@ Repository Settings → Secrets and variables → Actions で登録する。値�
 - 失敗時はHTTPステータス（通信例外の場合はnull）のみを `console.warn` に記録する。Interaction token、Webhook URL、応答本文はログへ出さない。
 - `worker/test/interaction-response.test.js` に2xx、400/401/404、503、通信例外のテストを追加した。
 - 共通処理は失敗を返す設計であり、既に完了したDB更新をDiscord通知失敗によって取り消すものではない。通知失敗はログで検知し、必要に応じて運用者が再確認する。
-- この変更のCI実行結果は未確認。Worker CIで構文・全テストが成功するまで検証済みとは扱わない。
+- CI検証済み：commit `d3ebdc22cadd42dbfca3cfc90a967d9e4bd7cdeb` のCloudflare Worker CI（push run ID `52718318716`）が `success`。`npm install`、`npm run check`、`node --check scripts/prisma-smoke.mjs`、`npm test` の全ステップ成功。これはWorker CI上の自動テスト結果であり、実Discord API・本番環境の疎通確認を意味しない。
