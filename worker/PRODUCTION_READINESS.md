@@ -309,3 +309,4 @@ Repository Settings → Secrets and variables → Actions で登録する。値�
 - Discord Bot APIとInteraction Webhookの両方でAbortSignalを渡す回帰テストを追加。
 - これはHTTP呼び出しの待機時間を制限する対策であり、送信結果が不明なタイムアウト時の再送による重複投稿を解消するものではない。通知Outboxのlease/idempotency課題は別途残る。
 - CI検証済み：Bot API timeoutコードcommit `b616b4e45485d09a52346b6f00af8d41afec9193` はCloudflare Worker CI（push run ID `52718770042`）成功。Interaction Webhook timeoutとその回帰テストを含むcommit `1aed31e997d8aa546cfc0bd30eae495ee3653634` は同CI（push run ID `52719001436`）成功。両runとも `npm install`、`npm run check`、smokeスクリプト構文チェック、`npm test` がすべて成功。実Discord APIの疎通・本番環境の検証は別途必要。
+- Cloudinaryの画像取得・アップロード・削除・孤立画像スキャンにも15〜30秒のタイムアウトが設定されていることをテストで検証。回帰テスト追加commit `814f1309390fecb1e989811cad8c351aec7785cc` のCloudflare Worker CI（push run ID `52719254590`）も `success`。`npm install`、`npm run check`、smokeスクリプト構文チェック、`npm test` がすべて成功。
