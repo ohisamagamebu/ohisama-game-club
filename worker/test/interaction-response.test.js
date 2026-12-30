@@ -46,3 +46,21 @@ test("interaction response edit reports network failures without leaking token d
   assert.deepEqual(result, { ok: false, status: null });
   assert.equal(JSON.stringify(result).includes(interaction.token), false);
 });
+
+test("interaction response failure logs only a sanitized status", async () => {
+  const originalWarn = console.warn;
+  const warnings = [];
+  console.warn = (...args) => warnings.push(args);
+  try {
+    const result = await editOriginalInteraction({
+      DISCORD_API_FETCH: async () => new Response("sensitive response body", { status: 401 })
+    }, interaction, "結果");
+    assert.deepEqual(result, { ok: false, status: 401 });
+    assert.equal(warnings.length, 1);
+    assert.deepEqual(warnings[0], ["Discord interaction response edit failed", { status: 401 }]);
+    assert.equal(JSON.stringify(warnings).includes(interaction.token), false);
+    assert.equal(JSON.stringify(warnings).includes("sensitive response body"), false);
+  } finally {
+    console.warn = originalWarn;
+  }
+});
