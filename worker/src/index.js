@@ -171,7 +171,8 @@ export async function editOriginalInteraction(env, interaction, content, compone
     const response = await fetcher(url, {
       method: "PATCH",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ content, components, allowed_mentions: { parse: [] } })
+      body: JSON.stringify({ content, components, allowed_mentions: { parse: [] } }),
+      signal: AbortSignal.timeout(15000)
     });
     if (!response.ok) {
       console.warn("Discord interaction response edit failed", { status: response.status });
