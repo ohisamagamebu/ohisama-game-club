@@ -295,3 +295,11 @@ Repository Settings → Secrets and variables → Actions で登録する。値�
 - 影響として、DB更新や画像処理などの操作自体は成功していても、ユーザーへの完了通知・エラー通知の編集が失敗し、画面上は古い「処理中」状態のままになる可能性がある。逆に呼び出し元が送信成功と誤認し、失敗を再試行・監視対象にできない場合もある。
 - 必須テスト：Discord PATCHが2xx、4xx、5xx、fetch例外、非JSON応答、token期限切れを返すケースをmockし、呼び出し元の状態・監査ログ・再試行判断が正しく分かれること。DB処理成功後に応答編集だけ失敗するケースも独立して検証する。
 - 本項はソースコードの静的監査のみ。Workerコードは変更しておらず、実Discord APIとの通信・実Guild試験は未実施。応答失敗の検知と運用時の可視化を確認するまで本番GO条件を満たさない。
+
+## 25.8 Discord Interaction応答失敗の共通処理修正
+- `editOriginalInteraction` を共通化し、Discord Webhook PATCHのHTTP応答を検査する。2xxは成功、4xx/5xxは失敗として扱い、通信例外も失敗結果へ変換する。
+- 以前はHTTP 4xx/5xxでも例外が発生しないため成功扱いになり得た5つの重複PATCH経路を共通処理へ統合した。
+- 失敗時はHTTPステータス（通信例外の場合はnull）のみを `console.warn` に記録する。Interaction token、Webhook URL、応答本文はログへ出さない。
+- `worker/test/interaction-response.test.js` に2xx、400/401/404、503、通信例外のテストを追加した。
+- 共通処理は失敗を返す設計であり、既に完了したDB更新をDiscord通知失敗によって取り消すものではない。通知失敗はログで検知し、必要に応じて運用者が再確認する。
+- この変更のCI実行結果は未確認。Worker CIで構文・全テストが成功するまで検証済みとは扱わない。
