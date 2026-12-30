@@ -173,8 +173,13 @@ export async function editOriginalInteraction(env, interaction, content, compone
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ content, components, allowed_mentions: { parse: [] } })
     });
-    return { ok: response.ok, status: response.status };
+    if (!response.ok) {
+      console.warn("Discord interaction response edit failed", { status: response.status });
+      return { ok: false, status: response.status };
+    }
+    return { ok: true, status: response.status };
   } catch {
+    console.warn("Discord interaction response edit failed", { status: null });
     return { ok: false, status: null };
   }
 }
