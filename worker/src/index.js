@@ -164,14 +164,19 @@ function isAdministratorInteraction(interaction, env) {
   return roles.some(role => configured.includes(role));
 }
 
-async function editOriginalInteraction(env, interaction, content, components = []) {
+export async function editOriginalInteraction(env, interaction, content, components = []) {
   const url = `https://discord.com/api/v10/webhooks/${encodeURIComponent(interaction.application_id)}/${encodeURIComponent(interaction.token)}/messages/@original`;
   const fetcher = typeof env.DISCORD_API_FETCH === "function" ? env.DISCORD_API_FETCH : fetch;
-  await fetcher(url, {
-    method: "PATCH",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ content, components, allowed_mentions: { parse: [] } })
-  }).catch(() => {});
+  try {
+    const response = await fetcher(url, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ content, components, allowed_mentions: { parse: [] } })
+    });
+    return { ok: response.ok, status: response.status };
+  } catch {
+    return { ok: false, status: null };
+  }
 }
 
 function interactionTextInput(interaction, customId) {
@@ -276,13 +281,7 @@ async function handleDiscordInteraction(request, env, ctx) {
           content = "下書き写真を更新できませんでした。データベースまたは画像保存サービスの設定を確認してください。";
         }
       }
-      const url = `https://discord.com/api/v10/webhooks/${encodeURIComponent(interaction.application_id)}/${encodeURIComponent(interaction.token)}/messages/@original`;
-      const discordFetch = typeof env.DISCORD_API_FETCH === "function" ? env.DISCORD_API_FETCH : fetch;
-      await discordFetch(url, {
-        method: "PATCH",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ content, allowed_mentions: { parse: [] } })
-      }).catch(() => {});
+      await editOriginalInteraction(env, interaction, content);
     })();
     ctx.waitUntil(task);
     return json({ type: 5, data: { flags: 64 } });
@@ -358,13 +357,7 @@ async function handleDiscordInteraction(request, env, ctx) {
           content = "下書きを更新できませんでした。データベース設定を確認してください。";
         }
       }
-      const url = `https://discord.com/api/v10/webhooks/${encodeURIComponent(interaction.application_id)}/${encodeURIComponent(interaction.token)}/messages/@original`;
-      const discordFetch = typeof env.DISCORD_API_FETCH === "function" ? env.DISCORD_API_FETCH : fetch;
-      await discordFetch(url, {
-        method: "PATCH",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ content, allowed_mentions: { parse: [] } })
-      }).catch(() => {});
+      await editOriginalInteraction(env, interaction, content);
     })();
     ctx.waitUntil(task);
     return json({ type: 5, data: { flags: 64 } });
@@ -409,13 +402,7 @@ async function handleDiscordInteraction(request, env, ctx) {
           content = "下書きを保存できませんでした。データベースまたは画像保存サービスの設定を確認してください。";
         }
       }
-      const url = `https://discord.com/api/v10/webhooks/${encodeURIComponent(interaction.application_id)}/${encodeURIComponent(interaction.token)}/messages/@original`;
-      const discordFetch = typeof env.DISCORD_API_FETCH === "function" ? env.DISCORD_API_FETCH : fetch;
-      await discordFetch(url, {
-        method: "PATCH",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ content, allowed_mentions: { parse: [] } })
-      }).catch(() => {});
+      await editOriginalInteraction(env, interaction, content);
     })();
     ctx.waitUntil(task);
     return json({ type: 5, data: { flags: 64 } });
@@ -561,13 +548,7 @@ async function handleDiscordInteraction(request, env, ctx) {
       } catch {
         content = "ブログ閲覧数ランキングを取得できませんでした。データベース設定を確認してください。";
       }
-      const url = `https://discord.com/api/v10/webhooks/${encodeURIComponent(interaction.application_id)}/${encodeURIComponent(interaction.token)}/messages/@original`;
-      const discordFetch = typeof env.DISCORD_API_FETCH === "function" ? env.DISCORD_API_FETCH : fetch;
-      await discordFetch(url, {
-        method: "PATCH",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ content, allowed_mentions: { parse: [] } })
-      }).catch(() => {});
+      await editOriginalInteraction(env, interaction, content);
     })();
     ctx.waitUntil(task);
     return json({ type: 5, data: { flags: 64 } });
@@ -593,13 +574,7 @@ async function handleDiscordInteraction(request, env, ctx) {
       } catch {
         content = "下書き一覧を取得できませんでした。データベース設定を確認してください。";
       }
-      const url = `https://discord.com/api/v10/webhooks/${encodeURIComponent(interaction.application_id)}/${encodeURIComponent(interaction.token)}/messages/@original`;
-      const discordFetch = typeof env.DISCORD_API_FETCH === "function" ? env.DISCORD_API_FETCH : fetch;
-      await discordFetch(url, {
-        method: "PATCH",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ content, allowed_mentions: { parse: [] } })
-      }).catch(() => {});
+      await editOriginalInteraction(env, interaction, content);
     })();
     ctx.waitUntil(task);
     return json({ type: 5, data: { flags: 64 } });
