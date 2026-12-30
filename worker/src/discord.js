@@ -13,7 +13,8 @@ async function discordRequest(env, path, method, body) {
       authorization: "Bot " + botToken(env),
       "content-type": "application/json"
     },
-    body: body === undefined ? undefined : JSON.stringify(body)
+    body: body === undefined ? undefined : JSON.stringify(body),
+    signal: AbortSignal.timeout(15000)
   });
   const result = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error("DISCORD_API_REQUEST_FAILED");
