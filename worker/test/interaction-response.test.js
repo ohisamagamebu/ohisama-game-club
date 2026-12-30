@@ -19,6 +19,8 @@ test("interaction response edit reports successful 2xx responses", async () => {
   assert.equal(captured.url,
     "https://discord.com/api/v10/webhooks/123456789012345678/interaction-secret-token/messages/@original");
   assert.equal(captured.init.method, "PATCH");
+  assert.equal(captured.init.signal instanceof AbortSignal, true);
+  assert.equal(captured.init.signal.aborted, false);
   assert.equal(captured.body.content, "完了しました");
   assert.deepEqual(captured.body.allowed_mentions, { parse: [] });
 });
