@@ -253,3 +253,15 @@ Repository Settings → Secrets and variables → Actions で登録する。値�
 - Discord bot CI：成功（run #52588746440）。
 - 上記4系統すべてのGitHub Actionsジョブが完了・successであることを確認。
 - これはCI上のコード検査結果であり、実Prisma Postgres・Discord Guild・Cloudinaryへの接続、実機試験、本番公開を証明しない。未完了の外部設定・非本番DB Smoke Test・バックアップ復元訓練・公開承認は引き続き必須。
+
+## 25.4 最新ドキュメント更新コミットのCI証跡（2026-12-30）
+
+- 検証コミット：`fe5577b816adf2722926750e851224987f66c7c1`（本番準備チェックリストへのCI証跡追記）。
+- Pull Requestイベントで次の4 Workflowがすべて `completed / success`。各Jobおよび主要ステップも成功した。
+  - Backup tooling CI：Run ID `52589262508`、Job `backup-tooling`。暗号化バックアップと隔離PostgreSQL 17復元のCIテストを含む。
+  - Cloudflare Worker CI：Run ID `52589262530`、Job `worker-check`。依存関係、Worker check、smoke script構文、テストを実行。
+  - Official website CI：Run ID `52589262676`、Job `static-site-checks`。共有JavaScript構文、JSON、ブログアーカイブの検査を実行。
+  - Discord bot CI：Run ID `52589262380`、Job `syntax-and-migrations`。Bot check/test、Docker build、migration、migration idempotency、PostgreSQLを使ったブログ可視性・インシデント復旧、暗号化バックアップと隔離復元、S3互換ストレージ復元テストを実行。
+- 4 WorkflowのJobはすべて `completed / success`。主要ステップもすべて成功した。
+- これらはCI内のコンテナ・テストDB・S3互換テスト環境による検証であり、本番Prisma Postgres・Discord Guild・Cloudinaryへの接続、実機試験、本番バックアップ運用や公開を証明しない。
+- PR #2はDraft・未マージのまま。本番移行・Discord Endpoint変更・DB本番migration・公開は実施していない。
