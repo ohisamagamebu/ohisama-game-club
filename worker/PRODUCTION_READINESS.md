@@ -286,3 +286,12 @@ Repository Settings → Secrets and variables → Actions で登録する。値�
 - 必須の非本番DBテスト：同時claimで重複取得しないこと、期限切れleaseの再claimとtoken更新、旧tokenによるcomplete/retry拒否、指数バックオフの境界、最大試行回数到達時のdead-letter化、dead-letterの手動再投入と監査記録、送信後クラッシュを模した再送ケース、Discord恒久エラー時の管理者通知。
 - 互換性のため、Workerコードとmigrationは同一PR内で変更し、migration適用前の新Workerデプロイ・migration適用後の旧Worker稼働のどちらも安全かを確認する。ローリング切替が安全でない場合は、停止時間を含む明示的な運用手順を定義する。
 - 本項は実装前の設計整理のみ。migration・Workerコード・実DBは変更していない。非本番DBの並行テストとロールバック確認が完了するまでは本番GO条件を満たさない。
+
+### 25.7 Discord interaction応答のHTTP失敗検知に関する静的監査
+
+- Bot Tokenを使う共通Discord REST関数（`worker/src/discord.js` の `discordRequest`）はレスポンス本文を読み、`response.ok` がfalseなら例外にする。このためレビュー通知などのBot REST送信失敗は呼び出し元へ伝播し、Outboxのretry対象になる。
+- 一方、Interaction Webhookで元の応答を編集する `worker/src/index.js` の `editOriginalInteraction` はPATCHのfetch例外をcatchして握りつぶし、HTTPステータスも確認していない。Discordが4xx/5xxを返しても呼び出し側は成功したように処理を継続し得る。
+- 同ファイルにはInteraction Webhookへ直接fetchする非同期処理経路も複数あり、呼び出しごとにHTTP応答の成功判定・失敗記録が一貫しているか確認が必要。Discord APIへの送信を共通ラッパーへ寄せ、HTTP status・Discord error bodyの安全な要約・interaction token期限切れを区別して記録することを推奨する。tokenや認証ヘッダー、個人情報をログへ出してはならない。
+- 影響として、DB更新や画像処理などの操作自体は成功していても、ユーザーへの完了通知・エラー通知の編集が失敗し、画面上は古い「処理中」状態のままになる可能性がある。逆に呼び出し元が送信成功と誤認し、失敗を再試行・監視対象にできない場合もある。
+- 必須テスト：Discord PATCHが2xx、4xx、5xx、fetch例外、非JSON応答、token期限切れを返すケースをmockし、呼び出し元の状態・監査ログ・再試行判断が正しく分かれること。DB処理成功後に応答編集だけ失敗するケースも独立して検証する。
+- 本項はソースコードの静的監査のみ。Workerコードは変更しておらず、実Discord APIとの通信・実Guild試験は未実施。応答失敗の検知と運用時の可視化を確認するまで本番GO条件を満たさない。
