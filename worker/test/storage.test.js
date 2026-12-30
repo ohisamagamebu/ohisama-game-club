@@ -56,6 +56,10 @@ test("Cloudinary image adapter validates bytes and uploads signed image assets",
   }, "00000000-0000-4000-8000-000000000001", 0);
 
   assert.equal(calls.length, 2);
+  for (const call of calls) {
+    assert.equal(call.options.signal instanceof AbortSignal, true);
+    assert.equal(call.options.signal.aborted, false);
+  }
   assert.equal(result.contentType, "image/png");
   assert.equal(result.size, 8);
   assert.equal(result.position, 0);
@@ -84,6 +88,8 @@ test("Cloudinary orphan scan uses authenticated prefix pagination and preserves 
   assert.equal(requested.url.searchParams.get("prefix"), "ohisama-blog/");
   assert.equal(requested.url.searchParams.get("max_results"), "500");
   assert.match(requested.options.headers.Authorization, /^Basic /);
+  assert.equal(requested.options.signal instanceof AbortSignal, true);
+  assert.equal(requested.options.signal.aborted, false);
   assert.deepEqual(result.candidates.map(asset => asset.publicId), ["ohisama-blog/old-orphan"]);
   assert.equal(result.truncated, false);
   assert.equal(result.minimumAgeDays, 7);
@@ -176,6 +182,8 @@ test("Cloudinary image deletion signs the exact public ID and confirms provider 
   assert.equal(deleted, true);
   assert.equal(request.url, "https://api.cloudinary.com/v1_1/demo/image/destroy");
   assert.equal(request.options.method, "POST");
+  assert.equal(request.options.signal instanceof AbortSignal, true);
+  assert.equal(request.options.signal.aborted, false);
   assert.equal(request.options.body.get("public_id"), "ohisama-blog/post/01-image");
   assert.equal(request.options.body.get("api_key"), cloudinaryEnv.CLOUDINARY_API_KEY);
   assert.ok(request.options.body.get("signature"));
