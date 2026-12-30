@@ -8,15 +8,18 @@ import {
 } from "../src/discord.js";
 
 test("Discord health probe succeeds only with a valid bot identity response", async () => {
+  let requestSignal;
   const healthy = await checkDiscordBotHealth({
     DISCORD_BOT_TOKEN: "test-token",
-    DISCORD_API_FETCH: async () => new Response(JSON.stringify({ id: "123456789012345678" }), { status: 200 })
+    DISCORD_API_FETCH: async (_url, init) => { requestSignal = init.signal; return new Response(JSON.stringify({ id: "123456789012345678" }), { status: 200 }); }
   });
   const unhealthy = await checkDiscordBotHealth({
     DISCORD_BOT_TOKEN: "test-token",
     DISCORD_API_FETCH: async () => new Response("{}", { status: 401 })
   });
   assert.equal(healthy, true);
+  assert.equal(requestSignal instanceof AbortSignal, true);
+  assert.equal(requestSignal.aborted, false);
   assert.equal(unhealthy, false);
 });
 
