@@ -357,3 +357,12 @@ Repository Settings → Secrets and variables → Actions で登録する。値�
 - したがって、現状は「コード側の静的レビューと一部CI確認を進行中」であり、「本番公開可能」または「プレテスト済み」とは判定しない。未チェック欄を事実確認なしに一括で完了扱いに変更しない。
 - この棚卸しはチェックリストの読み取り結果を記録したもので、チェック状態・コード・本番サービスは変更していない。
 
+## 25.15 Discordレビュー通知Outboxのテストカバレッジ再確認（2027-01-02）
+
+- `worker/test/database.test.js` の現行テスト名を確認したところ、入力検証・権限境界・OTP・復旧タスク・メンバー管理・ブログモデレーション等のテストは存在する一方、Outboxのclaim/complete/retry関数を直接対象とするテストは確認できなかった。
+- `worker/test` 配下にもOutbox専用テストファイルは見当たらない。したがって、既存CIが成功していても、OutboxのSQL状態遷移・lease期限切れ・複数Workerの並行claim・古い実行からのcomplete/retry競合をテストで保証したとはいえない。
+- migration 017のCHECK制約は `pending / processing / sent` の3状態を許可し、processing時のみlease_until必須。dead-letter追加は新規migration 018が必要であり、017の書き換えは禁止。
+- 実装前に非本番DBテストを追加する対象：初回claim、同一行の二重claim防止、lease期限切れ後の再claim、lease token不一致のcomplete/retry拒否、最大試行回数到達時のdead-letter化、バックオフ計算、管理者による監査付き再投入。
+- Discord送信成功後のWorker停止は外部APIとDBを跨ぐため完全なexactly-once保証にはならない。重複通知を許容した上で、lease世代照合と運用上のdead-letter可視化により競合・無限再試行を抑える設計が必要。
+- この確認はソース/テストファイルの静的確認のみ。migration・本番DB・Workerコードは変更していない。
+
