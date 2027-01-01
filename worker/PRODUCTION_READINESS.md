@@ -330,3 +330,12 @@ Repository Settings → Secrets and variables → Actions で登録する。値�
 - 本番前に、各管理slash command、ブログ承認/却下Modal、OTP送信、復旧代理権限の許可/失効を、管理者・非管理者・権限設定欠落・誤ったrole IDの各条件で非本番Guildを使って確認する。誤ったrole IDが設定されると意図しない利用者に権限を与え得るため、Secrets/設定投入時の二者確認も必要。
 - 本項はソースコードの静的レビューであり、認可ロジックの変更や実Guild操作は行っていない。CIのunit test成功だけで実Discordロール設定の正しさを保証しない。
 
+## 25.12 OTP本人確認の排他制御と失敗時リカバリー（2027-01-02）
+
+- `verifyOtpChallenge` はDBトランザクション内で対象challengeを `SELECT ... FOR UPDATE` し、期限・失効・完了状態を確認してから試行回数を更新する。成功時は同じトランザクション内で `completed_at` と監査ログを記録するため、同一challengeの並行送信で二重に成功扱いされることを防ぐ構造になっている。
+- OTPは5分有効、誤入力3回で失効、利用者ごとの発行回数は1時間に最大4回。発行時は利用者IDのadvisory transaction lockで回数確認とchallenge作成を直列化し、同じ利用者・同じactionの未完了challengeを失効させる。
+- 重要な残課題：OTP成功のDBトランザクションがcommitした後、`index.js` 側でブログ承認・却下、メンバー更新、代理権限変更などの実処理が別々に実行される。処理側で失敗した場合、OTPはすでに完了済みとなり、同じchallengeで再試行できない。管理者が新しいOTPを発行してやり直す必要がある。
+- 外部Discord通知やCloudinary操作を含むactionでは、DB更新と外部副作用を一つのDB transactionにまとめることはできない。actionごとの冪等性キー、操作状態（verified / executing / succeeded / failed）、安全な再開条件、監査ログ上の相関IDを設計してから改善する。単純にOTPの完了更新をaction完了後へ移動すると、並行二重実行の危険が戻るため行わない。
+- 現在の `worker/test/database.test.js` は不正な利用者ID/challenge IDの早期拒否を検証するが、実Postgres互換DBを用いた同一challengeの並行送信、3回目失敗、期限切れ、commit失敗、OTP成功後のaction失敗/再開を検証する統合テストは確認できていない。
+- 本項はコード・テストの静的レビュー結果であり、DBスキーマや認証動作の変更は行っていない。非本番DBによる統合テストとaction実行状態の設計が完了するまで、本番運用の安全性を完全に検証済みとは扱わない。
+
