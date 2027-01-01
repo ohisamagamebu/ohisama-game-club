@@ -311,3 +311,13 @@ Repository Settings → Secrets and variables → Actions で登録する。値�
 - CI検証済み：Bot API timeoutコードcommit `b616b4e45485d09a52346b6f00af8d41afec9193` はCloudflare Worker CI（push run ID `52718770042`）成功。Interaction Webhook timeoutとその回帰テストを含むcommit `1aed31e997d8aa546cfc0bd30eae495ee3653634` は同CI（push run ID `52719001436`）成功。両runとも `npm install`、`npm run check`、smokeスクリプト構文チェック、`npm test` がすべて成功。実Discord APIの疎通・本番環境の検証は別途必要。
 - Cloudinaryの画像取得・アップロード・削除・孤立画像スキャンにも15〜30秒のタイムアウトが設定されていることをテストで検証。回帰テスト追加commit `814f1309390fecb1e989811cad8c351aec7785cc` のCloudflare Worker CI（push run ID `52719254590`）も `success`。`npm install`、`npm run check`、smokeスクリプト構文チェック、`npm test` がすべて成功。
 - 最新PR head `d9b71330962898fed89aad91e275e6864e337fb5` についても、Cloudflare Worker CI（push run ID `52720392235`、PR run ID `52720399825`）、Official website CI（PR run ID `52720399814`）、Discord bot CI（PR run ID `52720399807`）、Backup tooling CI（PR run ID `52720399806`）がすべて `success`。各workflowの主要job（`worker-check`、`static-site-checks`、`syntax-and-migrations`、`backup-tooling`）もすべて成功。これはCI上の自動検査の証跡であり、実サービス接続・非本番DBでの運用試験・本番公開の承認を代替しない。
+
+## 25.10 Discord Interaction再送・リプレイ耐性の監査（2027-01-02）
+
+- `handleDiscordInteraction` はraw bodyのEd25519署名とtimestampを検証してからJSONを処理し、timestampは現在時刻との差が5分を超える場合に拒否する。署名検証と時刻窓は改ざん・古いリクエストの抑止に有効。
+- ただし、署名が正しくtimestampが許容範囲内の同一Interaction payloadを、`interaction.id` による永続的な重複排除なしで再度受け取った場合の副作用防止は確認できない。現行コードでは `interaction.id` をDBの一意キーとして記録・照合していない。
+- そのため、状態変更を伴うコマンドやcomponent操作が同一Interactionの再送で複数回実行される可能性が残る。個々のDB操作に既存の所有者確認・状態遷移制約があっても、リクエスト全体の重複排除とは別の保証である。
+- 改善案は、新しいmigrationでInteraction IDを一意キーとする受信記録を追加し、状態変更処理と同じDBトランザクション内で原子的にclaimすること。重複時は既処理として副作用を再実行せず、Discordへの応答は安全な既存応答または明示的な重複応答にする。保持期間・cleanup・処理中lease・失敗後の再試行方針も定義する。
+- 必須の非本番DBテスト：同一Interaction IDの並行到着、処理中の再送、処理成功後の再送、DBトランザクション失敗後の再送、異なるInteraction IDによる同一対象への並行操作を検証する。外部Discord/Cloudinary処理とDB更新をまたぐ場合の部分成功・再試行の扱いも個別に確認する。
+- この項目は静的監査であり、コード・migrationは変更していない。署名検証だけでは同一IDの重複実行を防げないため、永続的なidempotency guardと非本番DBテストを本番GO前の未解決事項として扱う。
+
