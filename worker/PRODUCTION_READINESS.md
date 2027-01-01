@@ -321,3 +321,12 @@ Repository Settings → Secrets and variables → Actions で登録する。値�
 - 必須の非本番DBテスト：同一Interaction IDの並行到着、処理中の再送、処理成功後の再送、DBトランザクション失敗後の再送、異なるInteraction IDによる同一対象への並行操作を検証する。外部Discord/Cloudinary処理とDB更新をまたぐ場合の部分成功・再試行の扱いも個別に確認する。
 - この項目は静的監査であり、コード・migrationは変更していない。署名検証だけでは同一IDの重複実行を防げないため、永続的なidempotency guardと非本番DBテストを本番GO前の未解決事項として扱う。
 
+## 25.11 Discord管理操作の認可境界・OTP経路の再確認（2027-01-02）
+
+- Workerのslash command処理では、`adminCommands` に列挙した管理操作について `isAdministratorInteraction` を実行前に確認し、Discord Administrator権限または設定済みの管理ロールIDに一致しない場合は拒否する。管理者ロール設定が空の場合は、Administrator権限以外での許可は行わない。
+- 復旧タスクの一覧・履歴・更新・完了・テストは、管理者または `recovery:tasks` 代理権限を持つ利用者に限定する。復旧進捗更新も管理者または `recovery:progress` 代理権限を確認する。
+- ブログ却下理由Modal、OTP入力Modalの送信時にも管理者判定を行う。OTP challengeは利用者IDと結び付けて検証され、成功後の操作は許可されたactionごとに分岐する。OTP確認後の操作もchallengeの一回消費と期限・試行回数制限に依存するため、実DB上の並行検証は別途必要。
+- 静的レビュー上、確認したslash commandとModal経路に管理者チェックまたは明示的な代理権限チェックが存在する。既存の `worker/test/panel.test.js` はパネル表示内容・ページングを検証するが、すべてのコマンド/Modalの認可を網羅する統合テストではない。`worker/test` の既存テストにも実Discord Guildからの署名済み管理者/非管理者操作を通したE2E証跡はない。
+- 本番前に、各管理slash command、ブログ承認/却下Modal、OTP送信、復旧代理権限の許可/失効を、管理者・非管理者・権限設定欠落・誤ったrole IDの各条件で非本番Guildを使って確認する。誤ったrole IDが設定されると意図しない利用者に権限を与え得るため、Secrets/設定投入時の二者確認も必要。
+- 本項はソースコードの静的レビューであり、認可ロジックの変更や実Guild操作は行っていない。CIのunit test成功だけで実Discordロール設定の正しさを保証しない。
+
