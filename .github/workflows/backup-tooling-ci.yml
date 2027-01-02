@@ -1,0 +1,73 @@
+name: Backup tooling CI
+
+on:
+  push:
+    branches: [feature/cloudflare-workers-migration]
+    paths:
+      - "scripts/prisma-backup-crypto.mjs"
+      - "scripts/prisma-backup-crypto.test.mjs"
+      - "scripts/prisma-backup.mjs"
+      - ".github/workflows/backup-tooling-ci.yml"
+  pull_request:
+    paths:
+      - "scripts/prisma-backup-crypto.mjs"
+      - "scripts/prisma-backup-crypto.test.mjs"
+      - "scripts/prisma-backup.mjs"
+      - ".github/workflows/backup-tooling-ci.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  backup-tooling:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: test-password
+          POSTGRES_DB: backup_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d backup_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --check scripts/prisma-backup-crypto.mjs
+      - run: node --check scripts/prisma-backup.mjs
+      - run: node --test scripts/prisma-backup-crypto.test.mjs
+
+      - name: Exercise encrypted backup and isolated PostgreSQL 17 restore
+        shell: bash
+        env:
+          DATABASE_URL: postgresql://postgres:test-password@127.0.0.1:5432/backup_test?sslmode=disable
+          RESTORE_URL: postgresql://postgres:test-password@127.0.0.1:5432/backup_restore_test?sslmode=disable
+          BACKUP_ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+        run: |
+          set -euo pipefail
+          mkdir -p .backup
+          docker run --rm --network host -e PGPASSWORD=test-password postgres:17-alpine \
+            psql -h 127.0.0.1 -U postgres -d backup_test -v ON_ERROR_STOP=1 \
+            -c "CREATE TABLE backup_probe (id integer PRIMARY KEY, value text NOT NULL)" \
+            -c "INSERT INTO backup_probe VALUES (1, 'first'), (2, 'second')"
+          docker run --rm --network host -e DATABASE_URL -v "$PWD/.backup:/backup" \
+            --entrypoint sh postgres:17-alpine -ec \
+            'pg_dump --format=custom --no-owner --no-acl --file=/backup/database.dump "$DATABASE_URL"'
+          node scripts/prisma-backup.mjs encrypt .backup/database.dump .backup/database.dump.enc
+          node scripts/prisma-backup.mjs verify .backup/database.dump.enc
+          node scripts/prisma-backup.mjs decrypt .backup/database.dump.enc .backup/restore.dump
+          docker run --rm --network host -e PGPASSWORD=test-password postgres:17-alpine \
+            createdb -h 127.0.0.1 -U postgres backup_restore_test
+          docker run --rm --network host -e RESTORE_URL -v "$PWD/.backup:/backup" \
+            --entrypoint sh postgres:17-alpine -ec \
+            'pg_restore --no-owner --no-acl --dbname="$RESTORE_URL" /backup/restore.dump'
+          count=$(docker run --rm --network host -e PGPASSWORD=test-password postgres:17-alpine \
+            psql -h 127.0.0.1 -U postgres -d backup_restore_test -tAc "SELECT COUNT(*) FROM backup_probe")
+          test "$count" = "2"
+          rm -f .backup/database.dump .backup/restore.dump

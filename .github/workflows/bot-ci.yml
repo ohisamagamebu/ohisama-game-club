@@ -7,12 +7,16 @@ on:
       - "scripts/check-deployment-docs.mjs"
       - ".gitignore"
       - ".github/workflows/bot-ci.yml"
+      - ".github/workflows/prisma-postgres-smoke.yml"
   pull_request:
     paths:
       - "bot/**"
       - "scripts/check-deployment-docs.mjs"
       - ".gitignore"
       - ".github/workflows/bot-ci.yml"
+      - ".github/workflows/prisma-postgres-smoke.yml"
+permissions:
+  contents: read
 jobs:
   syntax-and-migrations:
     runs-on: ubuntu-latest

@@ -1,0 +1,30 @@
+name: Cloudflare Worker CI
+on:
+  push:
+    branches: [feature/cloudflare-workers-migration]
+    paths:
+      - "worker/**"
+      - ".github/workflows/worker-ci.yml"
+      - ".github/workflows/prisma-postgres-smoke.yml"
+  pull_request:
+    paths:
+      - "worker/**"
+      - ".github/workflows/worker-ci.yml"
+      - ".github/workflows/prisma-postgres-smoke.yml"
+permissions:
+  contents: read
+jobs:
+  worker-check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: worker
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install
+      - run: npm run check
+      - run: node --check scripts/prisma-smoke.mjs
+      - run: npm test

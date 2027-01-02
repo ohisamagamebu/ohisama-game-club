@@ -1,5 +1,8 @@
 # 本番公開前の最終準備チェックリスト
 
+> **注意：この文書は旧Gateway Bot＋コンテナホスト＋S3互換ストレージ構成向けです。** Cloudflare Workers移行ブランチ（`feature/cloudflare-workers-migration`）ではこの手順を使用せず、[`worker/README.md`](../../worker/README.md) と [Cloudflare移行版リリースチェックリスト](../../worker/PRODUCTION_READINESS.md) を参照してください。
+
+
 この文書は、開発ブランチのコードを本番環境へ安全に導入するための作業票です。CI成功はコード検査の通過を示しますが、本番サービスの接続・権限・データ保全を保証するものではありません。
 
 > **現在の判定：本番公開不可（環境準備・実機確認が未完了）**

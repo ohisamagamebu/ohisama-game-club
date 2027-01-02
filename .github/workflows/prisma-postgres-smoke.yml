@@ -1,0 +1,48 @@
+name: Prisma Postgres non-production smoke test
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_non_production_database:
+        description: "Type TEST DATABASE to confirm this is a dedicated, disposable non-production database."
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  smoke-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Require dedicated test database confirmation
+        shell: bash
+        env:
+          CONFIRM: ${{ inputs.confirm_non_production_database }}
+          DATABASE_URL: ${{ secrets.PRISMA_TEST_DATABASE_URL }}
+        run: |
+          test "$CONFIRM" = "TEST DATABASE" || { echo "::error::Type TEST DATABASE to confirm a non-production database"; exit 1; }
+          test -n "$DATABASE_URL" || { echo "::error::PRISMA_TEST_DATABASE_URL secret is missing"; exit 1; }
+
+      - name: Apply migrations to the dedicated test database
+        working-directory: bot
+        env:
+          DATABASE_URL: ${{ secrets.PRISMA_TEST_DATABASE_URL }}
+        run: |
+          npm install
+          npm run migrate
+
+      - name: Run Worker read-only Prisma Postgres smoke tests
+        working-directory: worker
+        env:
+          PRISMA_TEST_DATABASE_URL: ${{ secrets.PRISMA_TEST_DATABASE_URL }}
+        run: |
+          npm install
+          npm run check
+          node scripts/prisma-smoke.mjs

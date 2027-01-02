@@ -27,6 +27,8 @@ on:
       - "data/**"
       - "scripts/**"
       - ".github/workflows/site-ci.yml"
+permissions:
+  contents: read
 jobs:
   static-site-checks:
     runs-on: ubuntu-latest

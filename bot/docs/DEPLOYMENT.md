@@ -1,5 +1,8 @@
 # 本番導入手順・チェックリスト
 
+> **注意：この文書は旧Gateway Bot＋コンテナホスト＋S3互換ストレージ構成向けです。** Cloudflare Workers移行ブランチ（`feature/cloudflare-workers-migration`）ではこの手順を使用せず、[`worker/README.md`](../../worker/README.md) と [Cloudflare移行版リリースチェックリスト](../../worker/PRODUCTION_READINESS.md) を参照してください。
+
+
 この文書は、開発ブランチの実装を本番へ導入するときの順番と安全確認を定めます。現時点では本番ホスト・DB・S3・Discordサーバーへの接続は行っていません。秘密情報をGitへコミットしないでください。
 
 ## 1. 本番リソース
