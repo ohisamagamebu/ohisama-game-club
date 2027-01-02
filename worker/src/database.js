@@ -1832,7 +1832,7 @@ async function enqueueBlogReviewNotification(tx, postId) {
     INSERT INTO blog_review_notification_outbox(post_id,status,attempts,next_attempt_at)
     VALUES (${postId}::uuid,'pending',0,NOW())
     ON CONFLICT(post_id) DO UPDATE SET
-      status='pending',attempts=0,next_attempt_at=NOW(),lease_until=NULL,
+      status='pending',attempts=0,next_attempt_at=NOW(),lease_until=NULL,lease_token=NULL,
       sent_at=NULL,last_error=NULL,updated_at=NOW()
   `;
 }
