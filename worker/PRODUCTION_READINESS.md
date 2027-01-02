@@ -375,3 +375,12 @@ Repository Settings → Secrets and variables → Actions で登録する。値�
 - 改善時は「審査状態が変わったため通知不要」と「一時的な読み取り失敗」を区別できる結果型または明示的な状態確認を設ける。通知不要の場合のみ完了扱いとし、読み取りエラーはretryへ渡す。加えてlease tokenによるcomplete/retryの世代照合を同時に実装し、旧実行による新leaseの上書きを防ぐ。
 - 必須テスト：即時送信成功＋DB完了更新失敗後の再送、記事が承認/却下済みの場合の通知破棄、記事読み取り時のDB例外によるretry、claim後に審査状態が変わる競合、古いlease tokenによるcomplete/retry拒否。
 - 本項はWorkerコードの静的追跡による追加監査記録であり、コード・migration・DBは変更していない。上記の状態区別とテストが完了するまでOutboxの通知欠落・重複耐性は完全検証済みと扱わない。
+
+## 25.17 承認申請の即時通知とCron claimの競合（2027-01-02）
+
+- submitDraftForApprovalは記事をpendingへ更新し、同じDB transaction内でOutbox行をpendingとして作成/再初期化する。そのtransaction完了後、Interaction側はOutboxをclaimせずにDiscord通知を直接送信する。
+- 一方、scheduled handlerはpendingかつnext_attempt_at到来済みのOutbox行をclaimして通知する。したがって、申請直後にCronが動作すると、Interaction側の直接送信とCron側のclaim/送信が同じOutbox行について並行し、両方がDiscordへ通知する競合が成立する。これは送信後のDB更新失敗に限らず、通常の成功経路でも起こり得る重複通知リスク。
+- さらに、直接送信中にCronがclaimすると、Cron側がprocessingへ変更した後にInteraction側のcompleteがpost_idのみで更新し、Cron側のleaseを消してsentへ進める可能性がある。Cron側の送信が続行されれば二重送信となり、失敗時のretry更新もpost_id/status条件のみのため、lease所有者を検証できない。
+- 推奨修正は通知送信経路を一本化すること。最も単純な方式はInteraction側の直接送信を廃止し、Outbox登録後は「申請を保存した。管理者通知は自動送信される」と応答してCronに委ねること。即時通知が必須なら、Interaction側もDB transactionでleaseを取得し、Cronと同一のclaim API・lease tokenを使う必要がある。
+- 必須テスト：Outbox登録直後にCron claimが走る並行シナリオ、Interaction送信中にCron claimが成功するシナリオ、同一通知の送信回数が1回となること、lease所有者以外のcomplete/retryが0行更新となること。単純に直接送信後にsent更新するだけのテストではこの競合を検出できない。
+- 本項は現行コードの静的な制御フロー追跡に基づく監査記録。コード・migration・DBの変更は行っていない。通知経路の一本化またはlease所有権の統一と並行テストが完了するまで、この重複通知競合は未解消のリリース阻害事項として扱う。
