@@ -933,9 +933,9 @@ export default {
           try {
             const review = await getBlogReviewData(env, notification.postId);
             if (review) await sendBlogReviewMessage(env, review);
-            await completeBlogReviewNotification(env, notification.postId);
+            await completeBlogReviewNotification(env, notification.postId, notification.leaseToken);
           } catch (error) {
-            await retryBlogReviewNotification(env, notification.postId, error).catch(() => {});
+            await retryBlogReviewNotification(env, notification.postId, notification.leaseToken, error).catch(() => {});
           }
         }
         const posts = await publishDueScheduledPosts(env, 20);
