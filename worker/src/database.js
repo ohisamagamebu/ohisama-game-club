@@ -810,34 +810,43 @@ export async function claimBlogReviewNotifications(env, batchSize = 10) {
       )
       UPDATE blog_review_notification_outbox o
       SET status = 'processing', lease_until = NOW() + INTERVAL '10 minutes',
+          lease_token = gen_random_uuid(),
           attempts = o.attempts + 1, updated_at = NOW()
       FROM due
       WHERE o.id = due.id
-      RETURNING o.post_id::text AS "postId", o.attempts
+      RETURNING o.post_id::text AS "postId", o.lease_token::text AS "leaseToken", o.attempts
     `.collect();
   });
 }
 
-export async function completeBlogReviewNotification(env, postId) {
+export async function completeBlogReviewNotification(env, postId, leaseToken) {
+  if (typeof leaseToken !== "string" || !/^[0-9a-f-]{36}$/i.test(leaseToken)) return false;
   const db = database(env);
-  await db.sql.exec`
+  const changed = await db.sql`
     UPDATE blog_review_notification_outbox
-    SET status = 'sent', lease_until = NULL, sent_at = NOW(),
+    SET status = 'sent', lease_until = NULL, lease_token = NULL, sent_at = NOW(),
         last_error = NULL, updated_at = NOW()
-    WHERE post_id = ${postId}::uuid
-  `;
+    WHERE post_id = ${postId}::uuid AND status = 'processing'
+      AND lease_token = ${leaseToken}::uuid
+    RETURNING id
+  `.collect();
+  return changed.length === 1;
 }
 
-export async function retryBlogReviewNotification(env, postId, error) {
+export async function retryBlogReviewNotification(env, postId, leaseToken, error) {
+  if (typeof leaseToken !== "string" || !/^[0-9a-f-]{36}$/i.test(leaseToken)) return false;
   const safeError = String(error?.message || error || "Notification delivery failed").slice(0, 500);
   const db = database(env);
-  await db.sql.exec`
+  const changed = await db.sql`
     UPDATE blog_review_notification_outbox
-    SET status = 'pending', lease_until = NULL,
+    SET status = 'pending', lease_until = NULL, lease_token = NULL,
         next_attempt_at = NOW() + INTERVAL '5 minutes',
         last_error = ${safeError}, updated_at = NOW()
-    WHERE post_id = ${postId}::uuid AND status <> 'sent'
-  `;
+    WHERE post_id = ${postId}::uuid AND status = 'processing'
+      AND lease_token = ${leaseToken}::uuid
+    RETURNING id
+  `.collect();
+  return changed.length === 1;
 }
 
 export async function publishDueScheduledPosts(env, batchSize = 20) {
