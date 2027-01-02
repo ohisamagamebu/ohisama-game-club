@@ -286,3 +286,15 @@ test("Cloudinary cleanup audit requires a valid administrator identity before da
     actorId: "invalid", scanned: 10, candidates: 2, deleted: 1, failed: 0
   }), /操作担当者を確認できません/);
 });
+
+test("outbox completion rejects a missing or malformed lease token before database access", async () => {
+  const { completeBlogReviewNotification } = await import("../src/database.js");
+  assert.equal(await completeBlogReviewNotification({}, "00000000-0000-4000-8000-000000000001", null), false);
+  assert.equal(await completeBlogReviewNotification({}, "00000000-0000-4000-8000-000000000001", "not-a-token"), false);
+});
+
+test("outbox retry rejects a missing or malformed lease token before database access", async () => {
+  const { retryBlogReviewNotification } = await import("../src/database.js");
+  assert.equal(await retryBlogReviewNotification({}, "00000000-0000-4000-8000-000000000001", null, new Error("failure")), false);
+  assert.equal(await retryBlogReviewNotification({}, "00000000-0000-4000-8000-000000000001", "not-a-token", new Error("failure")), false);
+});
