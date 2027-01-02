@@ -510,7 +510,8 @@ export async function submitDraftForApproval(env, input) {
       VALUES (${postId}::uuid)
       ON CONFLICT (post_id) DO UPDATE
         SET status = 'pending', attempts = 0, next_attempt_at = NOW(),
-            lease_until = NULL, sent_at = NULL, last_error = NULL, updated_at = NOW()
+            lease_until = NULL, lease_token = NULL, sent_at = NULL,
+            last_error = NULL, updated_at = NOW()
     `;
     return { ...updated[0], imageCount: Number(counts[0]?.count || 0) };
   });
