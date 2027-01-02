@@ -311,17 +311,9 @@ async function handleDiscordInteraction(request, env, ctx) {
           postId: getString("post-id"),
           scheduledAt: getString("publish-at") || null
         });
-        const review = await getBlogReviewData(env, post.id);
-        if (!review) throw new Error("REVIEW_POST_NOT_FOUND");
-        try {
-          await sendBlogReviewMessage(env, review);
-          await completeBlogReviewNotification(env, post.id);
-          content = post.scheduledAt
-            ? "予約日時付きで承認申請を送信しました！管理者の承認後、指定日時に公開されます。"
-            : "承認申請を送信しました！管理者の確認後に公開されます。";
-        } catch {
-          content = "承認申請は保存されました。管理者への通知は自動再試行されます。";
-        }
+        content = post.scheduledAt
+          ? "予約日時付きで承認申請を保存しました！管理者への通知は自動送信され、承認後に指定日時に公開されます。"
+          : "承認申請を保存しました！管理者への通知は自動送信され、確認後に公開されます。";
       } catch (error) {
         const message = String(error?.message || "");
         if (/^(予約日時|自分の下書き|タイトルと本文|緊急停止|現在システム|下書きID)/.test(message)) content = message;
@@ -772,19 +764,11 @@ async function handleDiscordInteraction(request, env, ctx) {
               content = "本人確認が完了し、ブログを非公開にしました。\n"+post.title;
             } else if (verification.action === "admin_blog_republish") {
               const post = await requestRepublishPostWorker(env,{postId:payload.postId,actorId:userId});
-              const review = await getBlogReviewData(env,post.id);
-              if(review) {
-                try { await sendBlogReviewMessage(env,review); await completeBlogReviewNotification(env,post.id); } catch {}
-              }
               await sendUserDirectMessage(env,post.authorId,"ブログ「"+post.title+"」の再公開申請が行われました。別の管理者による再承認後に公開されます。").catch(()=>{});
               await sendAdminLog(env,"BLOG REPUBLISH REQUESTED: "+post.id+" by "+userId).catch(()=>{});
               content = "本人確認が完了し、再公開審査を申請しました。\n"+post.title+" / 写真 "+post.imageCount+"枚";
             } else if (verification.action === "admin_blog_edit") {
               const post = await editPostForReapprovalWorker(env,{postId:payload.postId,actorId:userId,title:payload.title,body:payload.body});
-              const review = await getBlogReviewData(env,post.id);
-              if(review) {
-                try { await sendBlogReviewMessage(env,review); await completeBlogReviewNotification(env,post.id); } catch {}
-              }
               await sendUserDirectMessage(env,post.authorId,"ブログ「"+post.title+"」が編集され、再承認待ちになりました。").catch(()=>{});
               await sendAdminLog(env,"BLOG EDITED FOR REAPPROVAL: "+post.id+" by "+userId).catch(()=>{});
               content = "本人確認が完了し、記事を編集して再承認へ申請しました。\n"+post.title+" / 写真 "+post.imageCount+"枚";
