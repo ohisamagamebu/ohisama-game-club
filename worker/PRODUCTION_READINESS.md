@@ -384,3 +384,11 @@ Repository Settings → Secrets and variables → Actions で登録する。値�
 - 推奨修正は通知送信経路を一本化すること。最も単純な方式はInteraction側の直接送信を廃止し、Outbox登録後は「申請を保存した。管理者通知は自動送信される」と応答してCronに委ねること。即時通知が必須なら、Interaction側もDB transactionでleaseを取得し、Cronと同一のclaim API・lease tokenを使う必要がある。
 - 必須テスト：Outbox登録直後にCron claimが走る並行シナリオ、Interaction送信中にCron claimが成功するシナリオ、同一通知の送信回数が1回となること、lease所有者以外のcomplete/retryが0行更新となること。単純に直接送信後にsent更新するだけのテストではこの競合を検出できない。
 - 本項は現行コードの静的な制御フロー追跡に基づく監査記録。コード・migration・DBの変更は行っていない。通知経路の一本化またはlease所有権の統一と並行テストが完了するまで、この重複通知競合は未解消のリリース阻害事項として扱う。
+
+## 25.18 レビュー通知の送信経路一本化（2027-01-02）
+
+- 25.17で確認した、Interactionの直接送信とCron Outbox送信が同じ通知を並行配信する経路を除去した。通常の承認申請・再公開申請・編集再承認申請では、申請処理がOutboxへ登録した後にDiscordへ直接送信せず、CronのOutbox処理だけがレビュー通知を送る。
+- 申請者への応答は「申請を保存し、管理者通知は自動送信される」旨へ変更。通知送信を待たずにInteraction処理が終了するため、即時通知ではなくCron実行タイミングに依存する。通知経路が一本化されることで、同一Outbox行に対するInteraction/Cron間の二重送信競合を解消する。
+- `worker/src/index.js` の静的再確認では、レビュー通知送信・Outbox完了処理の呼び出しはscheduled handler内に集約されている。
+- ただし、Cron処理同士のlease期限切れ後の競合、complete/retryのpost_idのみでの更新、Discord送信成功後のDB更新失敗による再送可能性は残る。lease token/generation照合とOutbox状態遷移テストは引き続き必要。
+- この変更はfeature branch上のWorkerコードと本ドキュメントのみ。PRはDraftのまま、merge・deploy・本番DB操作・Discord設定変更は行っていない。CI結果はGitHub上で該当コミットのrunが確認でき次第追記する。
