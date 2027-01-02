@@ -403,3 +403,9 @@ Repository Settings → Secrets and variables → Actions で登録する。値�
 - Migration 018はfeature branchへ追加しただけで、本番DBには適用していない。PR #2はDraft/Open/Unmergedを維持する。
 
 - 追加確認：承認申請の再登録（`ON CONFLICT` upsert）でも`lease_token = NULL`を明示し、processingからpendingへ戻す際にMigration 018のCHECK制約へ違反しないよう修正した。再申請時に前回のlease所有権が残らないことを確認。
+
+## 25.20 Outbox再申請upsertのlease tokenクリア再確認（2027-01-02）
+
+- 25.19の追加確認では再申請upsertがlease tokenをNULLへ戻すと記録していたが、後続のソース再読込で実コードに`lease_token = NULL`が含まれていないことを発見した。ドキュメント記載と実装が一致していなかったため、修正前の状態を完了扱いにしない。
+- `enqueueBlogReviewNotification`の`ON CONFLICT`更新句へ`lease_token = NULL`を追加し、statusをpendingへ戻す際にlease_untilとlease_tokenの両方を消去するよう修正した。これによりMigration 018のCHECK制約（pending等ではlease_untilとlease_tokenが両方NULL）と整合する。
+- この修正はfeature branch上のコード変更であり、GitHub Actionsの該当コミットCI結果は現時点で未確認。PostgreSQL実DBでの再申請・processing leaseからの再投入テストも未実施のため、CIと非本番DB検証をリリース前に実施する。
