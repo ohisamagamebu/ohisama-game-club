@@ -366,3 +366,12 @@ Repository Settings → Secrets and variables → Actions で登録する。値�
 - Discord送信成功後のWorker停止は外部APIとDBを跨ぐため完全なexactly-once保証にはならない。重複通知を許容した上で、lease世代照合と運用上のdead-letter可視化により競合・無限再試行を抑える設計が必要。
 - この確認はソース/テストファイルの静的確認のみ。migration・本番DB・Workerコードは変更していない。
 
+
+## 25.16 Outbox通知の同期送信・古い申請の扱い（2027-01-02）
+
+- ブログ承認申請の作成処理は、記事状態の更新と同じDB transaction内でOutbox行をpendingとして登録する。その後、Interaction処理内でもDiscordレビュー通知を即時送信し、成功時にOutboxをsentへ更新する。即時送信が失敗した場合はpending行を残し、scheduled処理による再試行へ委ねる構成。
+- 即時送信がDiscord側で成功した後、DBのsent更新だけが失敗した場合、Interaction側は通知失敗として扱い、Outbox行はpendingまたはprocessingのまま残り得る。その後scheduled処理が同じ通知を再送する可能性がある。これは外部API送信とDB更新を跨ぐ非原子的区間であり、重複配信を許容する必要がある。
+- scheduled処理はclaim後に getBlogReviewData を呼び、対象記事がpending状態で見つからない場合も completeBlogReviewNotification を実行してOutboxをsentへ進める。承認・却下などで審査対象でなくなった古い通知を破棄する動作としては合理的だが、記事が見つからない場合とDB読み取り異常の区別が戻り値だけでは十分でない場合、通知が送られないままsent扱いになる懸念がある。
+- 改善時は「審査状態が変わったため通知不要」と「一時的な読み取り失敗」を区別できる結果型または明示的な状態確認を設ける。通知不要の場合のみ完了扱いとし、読み取りエラーはretryへ渡す。加えてlease tokenによるcomplete/retryの世代照合を同時に実装し、旧実行による新leaseの上書きを防ぐ。
+- 必須テスト：即時送信成功＋DB完了更新失敗後の再送、記事が承認/却下済みの場合の通知破棄、記事読み取り時のDB例外によるretry、claim後に審査状態が変わる競合、古いlease tokenによるcomplete/retry拒否。
+- 本項はWorkerコードの静的追跡による追加監査記録であり、コード・migration・DBは変更していない。上記の状態区別とテストが完了するまでOutboxの通知欠落・重複耐性は完全検証済みと扱わない。
