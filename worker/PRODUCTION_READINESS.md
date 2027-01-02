@@ -392,3 +392,12 @@ Repository Settings → Secrets and variables → Actions で登録する。値�
 - `worker/src/index.js` の静的再確認では、レビュー通知送信・Outbox完了処理の呼び出しはscheduled handler内に集約されている。
 - ただし、Cron処理同士のlease期限切れ後の競合、complete/retryのpost_idのみでの更新、Discord送信成功後のDB更新失敗による再送可能性は残る。lease token/generation照合とOutbox状態遷移テストは引き続き必要。
 - この変更はfeature branch上のWorkerコードと本ドキュメントのみ。PRはDraftのまま、merge・deploy・本番DB操作・Discord設定変更は行っていない。CI結果はGitHub上で該当コミットのrunが確認でき次第追記する。
+
+## 25.19 Outbox lease所有権の照合（2027-01-02）
+
+- Migration 018で`lease_token`を追加し、processing行にはlease期限とtokenの両方、それ以外の状態では両方NULLとなる制約を追加した。移行時点でprocessing中の行にはtokenを割り当てる。
+- `claimBlogReviewNotifications`はclaimごとに新しいUUID tokenを発行して返す。scheduled handlerは同じtokenをcomplete/retryへ渡す。
+- complete/retryは`post_id`・processing状態・lease tokenが一致する行だけ更新し、更新件数に応じてbooleanを返す。古いworkerやleaseを失ったworkerによる後追い更新を拒否する。
+- Worker単体テストにtoken欠落・不正形式の事前拒否を追加した。これらはDB接続なしの入力境界テストであり、PostgreSQL上の競合・実更新を検証したものではない。
+- 残課題：Cron実行が10分を超えた場合のDiscord送信重複はlease tokenだけでは完全に防げない（Discord API側にidempotency keyがない）。最大試行回数/dead-letter、指数backoff、実DBでの二重claim・lease失効・旧token拒否の統合テストは未完了。
+- Migration 018はfeature branchへ追加しただけで、本番DBには適用していない。PR #2はDraft/Open/Unmergedを維持する。
