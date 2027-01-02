@@ -291,10 +291,14 @@ test("outbox completion rejects a missing or malformed lease token before databa
   const { completeBlogReviewNotification } = await import("../src/database.js");
   assert.equal(await completeBlogReviewNotification({}, "00000000-0000-4000-8000-000000000001", null), false);
   assert.equal(await completeBlogReviewNotification({}, "00000000-0000-4000-8000-000000000001", "not-a-token"), false);
+  assert.equal(await completeBlogReviewNotification({}, "00000000-0000-4000-8000-000000000001", "zzzzzzzz-0000-4000-8000-000000000001"), false);
+  assert.equal(await completeBlogReviewNotification({}, "00000000-0000-4000-8000-000000000001", "00000000-00004000-8000-000000000001"), false);
 });
 
 test("outbox retry rejects a missing or malformed lease token before database access", async () => {
   const { retryBlogReviewNotification } = await import("../src/database.js");
   assert.equal(await retryBlogReviewNotification({}, "00000000-0000-4000-8000-000000000001", null, new Error("failure")), false);
   assert.equal(await retryBlogReviewNotification({}, "00000000-0000-4000-8000-000000000001", "not-a-token", new Error("failure")), false);
+  assert.equal(await retryBlogReviewNotification({}, "00000000-0000-4000-8000-000000000001", "zzzzzzzz-0000-4000-8000-000000000001", new Error("failure")), false);
+  assert.equal(await retryBlogReviewNotification({}, "00000000-0000-4000-8000-000000000001", "00000000-00004000-8000-000000000001", new Error("failure")), false);
 });
