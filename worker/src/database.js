@@ -821,7 +821,7 @@ export async function claimBlogReviewNotifications(env, batchSize = 10) {
 }
 
 export async function completeBlogReviewNotification(env, postId, leaseToken) {
-  if (typeof leaseToken !== "string" || !/^[0-9a-f-]{36}$/i.test(leaseToken)) return false;
+  if (typeof leaseToken !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(leaseToken)) return false;
   const db = database(env);
   const changed = await db.sql`
     UPDATE blog_review_notification_outbox
@@ -835,7 +835,7 @@ export async function completeBlogReviewNotification(env, postId, leaseToken) {
 }
 
 export async function retryBlogReviewNotification(env, postId, leaseToken, error) {
-  if (typeof leaseToken !== "string" || !/^[0-9a-f-]{36}$/i.test(leaseToken)) return false;
+  if (typeof leaseToken !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(leaseToken)) return false;
   const safeError = String(error?.message || error || "Notification delivery failed").slice(0, 500);
   const db = database(env);
   const changed = await db.sql`
