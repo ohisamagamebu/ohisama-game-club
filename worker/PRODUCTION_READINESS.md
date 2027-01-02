@@ -401,3 +401,5 @@ Repository Settings → Secrets and variables → Actions で登録する。値�
 - Worker単体テストにtoken欠落・不正形式の事前拒否を追加した。これらはDB接続なしの入力境界テストであり、PostgreSQL上の競合・実更新を検証したものではない。
 - 残課題：Cron実行が10分を超えた場合のDiscord送信重複はlease tokenだけでは完全に防げない（Discord API側にidempotency keyがない）。最大試行回数/dead-letter、指数backoff、実DBでの二重claim・lease失効・旧token拒否の統合テストは未完了。
 - Migration 018はfeature branchへ追加しただけで、本番DBには適用していない。PR #2はDraft/Open/Unmergedを維持する。
+
+- 追加確認：承認申請の再登録（`ON CONFLICT` upsert）でも`lease_token = NULL`を明示し、processingからpendingへ戻す際にMigration 018のCHECK制約へ違反しないよう修正した。再申請時に前回のlease所有権が残らないことを確認。
